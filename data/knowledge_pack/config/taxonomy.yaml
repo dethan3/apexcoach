@@ -1,0 +1,75 @@
+# Extensible Multi-Domain Fitness Taxonomy
+version: "1.0"
+domains:
+  hypertrophy:
+    label: "力量训练与肌肥大"
+    subdomains:
+      - id: "programming"
+        label: "训练计划与分化"
+      - id: "chest"
+        label: "胸部训练"
+      - id: "back"
+        label: "背部训练"
+      - id: "shoulders"
+        label: "肩部训练"
+      - id: "legs_glutes_core"
+        label: "腿臀与核心训练"
+      - id: "arms"
+        label: "手臂二三头训练"
+      - id: "biomechanics_principles"
+        label: "生物力学与自然健美理念"
+  nutrition:
+    label: "运动营养与减脂增肌"
+    subdomains:
+      - id: "fat_loss_diet"
+        label: "减脂与饮食结构"
+      - id: "bulking_recomp"
+        label: "增肌与体成分管理"
+      - id: "supplements"
+        label: "运动补剂"
+      - id: "hydration_electrolytes"
+        label: "钠盐与电解质"
+      - id: "refeed_restday"
+        label: "休息日与放纵餐策略"
+  rehab:
+    label: "运动康复与伤痛预防"
+    subdomains:
+      - id: "shoulder_rehab"
+        label: "肩关节不适与弹响改善"
+      - id: "spine_posture"
+        label: "脊柱胸廓与体态矫正"
+      - id: "hip_knee_ankle"
+        label: "髋膝踝活动度与稳定性"
+      - id: "warmup_activation"
+        label: "热身激活与动态拉伸"
+  performance:
+    label: "运动表现增强（预留扩展）"
+    subdomains:
+      - id: "max_strength"
+        label: "最大力量"
+      - id: "power_rfd"
+        label: "爆发力与发力率"
+      - id: "speed_agility"
+        label: "速度灵敏 SAQ"
+      - id: "conditioning"
+        label: "体能与能量系统"
+  recovery:
+    label: "疲劳管理与睡眠恢复"
+    subdomains:
+      - id: "fatigue_monitoring"
+        label: "疲劳监测（晨脉/握力/RPE）"
+      - id: "sleep_stress"
+        label: "睡眠与神经恢复"
+      - id: "cardio_recovery"
+        label: "有氧与主动恢复"
+
+# Mapping from existing 8 Chinese book categories to primary domain/subdomain
+category_mapping:
+  "训练计划与分化": {domain: "hypertrophy", subdomain: "programming", book: "01_分化设计与周期排课手册.md"}
+  "训练教学-胸": {domain: "hypertrophy", subdomain: "chest", book: "02_胸部训练与卧推精讲手册.md"}
+  "训练教学-背": {domain: "hypertrophy", subdomain: "back", book: "03_背部焚诀与划船下拉手册.md"}
+  "训练教学-肩": {domain: "hypertrophy", subdomain: "shoulders", book: "04_肩部刻画与关节防伤手册.md"}
+  "训练教学-腿臀": {domain: "hypertrophy", subdomain: "legs_glutes_core", book: "05_腿臀核心与下肢力学手册.md"}
+  "训练教学-手臂": {domain: "hypertrophy", subdomain: "arms", book: "06_手臂二三头专项手册.md"}
+  "营养与减脂": {domain: "nutrition", subdomain: "fat_loss_diet", book: "07_减脂增肌营养与补剂手册.md"}
+  "自然健美与训练理念": {domain: "hypertrophy", subdomain: "biomechanics_principles", book: "08_自然健美底层理念与疲劳管理手册.md"}

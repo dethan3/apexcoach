@@ -1,0 +1,77 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    color-scheme: dark;
+    --volt: #ccff00;
+    --ring-move: #fa114f;
+    --ring-exercise: #ccff00;
+    --ring-recover: #00e5ff;
+    --surface-1: #1c1c1e;
+    --surface-2: #2c2c2e;
+  }
+
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Inter", "PingFang SC", "Helvetica Neue", sans-serif;
+    background-color: #000000;
+    color: #ffffff;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  input[type="number"]::-webkit-inner-spin-button,
+  input[type="number"]::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+}
+
+.safe-pb {
+  padding-bottom: max(0.65rem, env(safe-area-inset-bottom));
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Apple Fitness elevated card surface */
+.apple-card {
+  background: #1c1c1e;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 24px;
+}
+
+.apple-card-subtle {
+  background: #141416;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 20px;
+}
+
+/* Nike-inspired athletic hero backdrop */
+.nike-hero {
+  background:
+    radial-gradient(600px circle at 92% 0%, rgba(204, 255, 0, 0.14), transparent 55%),
+    radial-gradient(420px circle at 0% 100%, rgba(250, 17, 79, 0.12), transparent 60%),
+    #161618;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 28px;
+}
+
+.volt-btn {
+  background-color: #ccff00;
+  color: #000000;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+.volt-btn:hover {
+  background-color: #d9ff3b;
+}
+
+.markdown-body h1 { @apply text-2xl font-black tracking-tight text-white mt-6 mb-3; }
+.markdown-body h2 { @apply text-lg font-bold text-[#CCFF00] mt-6 mb-2.5 border-b border-white/10 pb-1.5; }
+.markdown-body h3 { @apply text-base font-bold text-white mt-4 mb-2; }
+.markdown-body p { @apply text-neutral-300 leading-relaxed mb-3; }
+.markdown-body ul { @apply list-disc pl-5 text-neutral-300 space-y-1.5 mb-3; }
+.markdown-body ol { @apply list-decimal pl-5 text-neutral-300 space-y-1.5 mb-3; }
+.markdown-body strong { @apply text-white font-semibold; }
+.markdown-body blockquote { @apply border-l-2 border-[#CCFF00] bg-white/5 px-4 py-2.5 my-3 rounded-r-2xl text-neutral-200; }
+.markdown-body a { @apply text-[#CCFF00] underline underline-offset-2; }

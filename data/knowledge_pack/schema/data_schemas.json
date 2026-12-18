@@ -1,0 +1,218 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "version": "1.0",
+  "definitions": {
+    "chunk": {
+      "type": "object",
+      "required": [
+        "chunk_id",
+        "source_id",
+        "video_id",
+        "publish_date",
+        "domain",
+        "category",
+        "section_title",
+        "start_ts",
+        "end_ts",
+        "concepts",
+        "text"
+      ],
+      "properties": {
+        "chunk_id": {
+          "type": "string"
+        },
+        "source_id": {
+          "type": "string"
+        },
+        "video_id": {
+          "type": "string"
+        },
+        "publish_date": {
+          "type": "string"
+        },
+        "domain": {
+          "enum": [
+            "hypertrophy",
+            "nutrition",
+            "rehab",
+            "performance",
+            "recovery"
+          ]
+        },
+        "category": {
+          "type": "string"
+        },
+        "section_title": {
+          "type": "string"
+        },
+        "start_ts": {
+          "type": "string"
+        },
+        "end_ts": {
+          "type": "string"
+        },
+        "concepts": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "text": {
+          "type": "string",
+          "minLength": 20
+        }
+      }
+    },
+    "card": {
+      "type": "object",
+      "required": [
+        "record_kind",
+        "card_id",
+        "card_type",
+        "source_id",
+        "video_id",
+        "publish_date",
+        "domain",
+        "title",
+        "concepts",
+        "payload",
+        "citations"
+      ],
+      "properties": {
+        "record_kind": {
+          "const": "card"
+        },
+        "card_id": {
+          "type": "string"
+        },
+        "card_type": {
+          "enum": [
+            "exercise",
+            "diagnosis",
+            "program",
+            "nutrition_rule",
+            "principle"
+          ]
+        },
+        "source_id": {
+          "type": "string"
+        },
+        "video_id": {
+          "type": "string"
+        },
+        "publish_date": {
+          "type": "string"
+        },
+        "domain": {
+          "enum": [
+            "hypertrophy",
+            "nutrition",
+            "rehab",
+            "performance",
+            "recovery"
+          ]
+        },
+        "title": {
+          "type": "string"
+        },
+        "concepts": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "payload": {
+          "type": "object"
+        },
+        "citations": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "video_id",
+              "start_ts",
+              "end_ts"
+            ],
+            "properties": {
+              "video_id": {
+                "type": "string"
+              },
+              "start_ts": {
+                "type": "string"
+              },
+              "end_ts": {
+                "type": "string"
+              },
+              "note": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    "claim": {
+      "type": "object",
+      "required": [
+        "record_kind",
+        "claim_id",
+        "source_id",
+        "video_id",
+        "publish_date",
+        "domain",
+        "concept",
+        "stance",
+        "applicable_context",
+        "evidence_tier",
+        "start_ts",
+        "end_ts"
+      ],
+      "properties": {
+        "record_kind": {
+          "const": "claim"
+        },
+        "claim_id": {
+          "type": "string"
+        },
+        "source_id": {
+          "type": "string"
+        },
+        "video_id": {
+          "type": "string"
+        },
+        "publish_date": {
+          "type": "string"
+        },
+        "domain": {
+          "enum": [
+            "hypertrophy",
+            "nutrition",
+            "rehab",
+            "performance",
+            "recovery"
+          ]
+        },
+        "concept": {
+          "type": "string"
+        },
+        "stance": {
+          "type": "string"
+        },
+        "applicable_context": {
+          "type": "string"
+        },
+        "evidence_tier": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4
+        },
+        "start_ts": {
+          "type": "string"
+        },
+        "end_ts": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}
