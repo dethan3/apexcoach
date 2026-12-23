@@ -6,9 +6,9 @@
     --volt: #ccff00;
     --ring-move: #fa114f;
     --ring-exercise: #ccff00;
-    --ring-recover: #00e5ff;
-    --surface-1: #1c1c1e;
-    --surface-2: #2c2c2e;
+    --ring-recover: #34d399;
+    --surface-1: #141416;
+    --surface-2: #1f1f23;
   }
 
   body {
@@ -33,25 +33,67 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Apple Fitness elevated card surface */
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Subtle overlay-like scrollbar: invisible at rest, softly appears on hover */
+.subtle-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+.subtle-scroll:hover {
+  scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
+}
+.subtle-scroll::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+.subtle-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.subtle-scroll::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 9999px;
+}
+.subtle-scroll:hover::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.22);
+}
+.subtle-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.36);
+}
+html[data-theme="light"] .subtle-scroll:hover {
+  scrollbar-color: rgba(17, 17, 17, 0.2) transparent;
+}
+html[data-theme="light"] .subtle-scroll:hover::-webkit-scrollbar-thumb {
+  background: rgba(17, 17, 17, 0.2);
+}
+html[data-theme="light"] .subtle-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(17, 17, 17, 0.34);
+}
+
+/* Clean elevated card surface */
 .apple-card {
-  background: #1c1c1e;
-  border: 1px solid rgba(255, 255, 255, 0.07);
+  background: #141416;
+  border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 24px;
 }
 
 .apple-card-subtle {
-  background: #141416;
+  background: #111113;
   border: 1px solid rgba(255, 255, 255, 0.06);
   border-radius: 20px;
 }
 
-/* Nike-inspired athletic hero backdrop */
+/* Restraint editorial hero backdrop */
 .nike-hero {
   background:
-    radial-gradient(600px circle at 92% 0%, rgba(204, 255, 0, 0.14), transparent 55%),
-    radial-gradient(420px circle at 0% 100%, rgba(250, 17, 79, 0.12), transparent 60%),
-    #161618;
+    radial-gradient(560px circle at 95% 0%, rgba(204, 255, 0, 0.09), transparent 55%),
+    #141416;
   border: 1px solid rgba(255, 255, 255, 0.09);
   border-radius: 28px;
 }
@@ -66,12 +108,180 @@
   background-color: #d9ff3b;
 }
 
-.markdown-body h1 { @apply text-2xl font-black tracking-tight text-white mt-6 mb-3; }
+.markdown-body h1 { @apply text-2xl font-black tracking-tight text-white mt-2 mb-3; }
 .markdown-body h2 { @apply text-lg font-bold text-[#CCFF00] mt-6 mb-2.5 border-b border-white/10 pb-1.5; }
 .markdown-body h3 { @apply text-base font-bold text-white mt-4 mb-2; }
+.markdown-body h4 { @apply text-sm font-bold text-neutral-100 mt-3 mb-1.5; }
 .markdown-body p { @apply text-neutral-300 leading-relaxed mb-3; }
 .markdown-body ul { @apply list-disc pl-5 text-neutral-300 space-y-1.5 mb-3; }
 .markdown-body ol { @apply list-decimal pl-5 text-neutral-300 space-y-1.5 mb-3; }
 .markdown-body strong { @apply text-white font-semibold; }
+.markdown-body hr { @apply my-5 border-white/10; }
 .markdown-body blockquote { @apply border-l-2 border-[#CCFF00] bg-white/5 px-4 py-2.5 my-3 rounded-r-2xl text-neutral-200; }
 .markdown-body a { @apply text-[#CCFF00] underline underline-offset-2; }
+.markdown-body code { @apply rounded-md bg-white/10 px-1.5 py-0.5 text-[11px] font-semibold text-[#CCFF00] tabular-nums; }
+.markdown-body pre { @apply my-3 overflow-x-auto rounded-2xl bg-black/60 p-4 text-xs text-neutral-200; }
+.markdown-body pre code { @apply bg-transparent p-0 text-neutral-200 font-normal; }
+.markdown-body table { @apply w-full border-collapse text-left text-xs; }
+.markdown-body thead { @apply bg-white/[0.06]; }
+.markdown-body th { @apply border border-white/10 px-3 py-2.5 font-bold text-white whitespace-nowrap; }
+.markdown-body td { @apply border border-white/10 px-3 py-2.5 text-neutral-300 align-top leading-relaxed; }
+.markdown-body tbody tr:nth-child(even) { @apply bg-white/[0.02]; }
+
+/* ==========================================
+   Light Theme (Apple Health / Nike Light)
+   ========================================== */
+html[data-theme="light"] {
+  color-scheme: light;
+}
+
+html[data-theme="light"] body {
+  background-color: #f2f2f7;
+  color: #111111;
+}
+
+html[data-theme="light"] .bg-black {
+  background-color: #f2f2f7 !important;
+}
+
+html[data-theme="light"] .bg-black\/80,
+html[data-theme="light"] .bg-black\/85 {
+  background-color: rgba(255, 255, 255, 0.88) !important;
+}
+
+html[data-theme="light"] .bg-black\/45,
+html[data-theme="light"] .bg-black\/50,
+html[data-theme="light"] .bg-black\/60 {
+  background-color: #f2f2f7 !important;
+}
+
+html[data-theme="light"] .bg-\[\#1C1C1E\] {
+  background-color: #e9e9ef !important;
+}
+
+html[data-theme="light"] .bg-\[\#2C2C2E\] {
+  background-color: #f2f2f7 !important;
+}
+
+html[data-theme="light"] .bg-white\/\[0\.06\],
+html[data-theme="light"] .bg-white\/\[0\.07\],
+html[data-theme="light"] .bg-white\/\[0\.08\],
+html[data-theme="light"] .bg-white\/10 {
+  background-color: rgba(17, 17, 17, 0.06) !important;
+}
+
+html[data-theme="light"] .hover\:bg-white\/15:hover,
+html[data-theme="light"] .hover\:bg-white\/20:hover {
+  background-color: rgba(17, 17, 17, 0.12) !important;
+}
+
+html[data-theme="light"] .apple-card {
+  background: #ffffff;
+  border: 1px solid rgba(17, 17, 17, 0.08);
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04);
+}
+
+html[data-theme="light"] .apple-card-subtle {
+  background: #ffffff;
+  border: 1px solid rgba(17, 17, 17, 0.07);
+}
+
+html[data-theme="light"] .nike-hero {
+  background:
+    radial-gradient(600px circle at 92% 0%, rgba(132, 204, 22, 0.16), transparent 55%),
+    radial-gradient(420px circle at 0% 100%, rgba(250, 17, 79, 0.08), transparent 60%),
+    #ffffff;
+  border: 1px solid rgba(17, 17, 17, 0.08);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.05);
+}
+
+html[data-theme="light"] .text-white {
+  color: #111111 !important;
+}
+
+html[data-theme="light"] .text-neutral-100,
+html[data-theme="light"] .text-neutral-200 {
+  color: #1c1c1e !important;
+}
+
+html[data-theme="light"] .text-neutral-300 {
+  color: #3a3a3c !important;
+}
+
+html[data-theme="light"] .text-neutral-400 {
+  color: #636366 !important;
+}
+
+html[data-theme="light"] .text-neutral-500 {
+  color: #8e8e93 !important;
+}
+
+/* High-contrast athletic green on light surfaces */
+html[data-theme="light"] .text-\[\#CCFF00\],
+html[data-theme="light"] .text-\[\#CCFF00\]\/90 {
+  color: #4d7c0f !important;
+}
+
+html[data-theme="light"] .border-white\/\[0\.06\],
+html[data-theme="light"] .border-white\/\[0\.08\],
+html[data-theme="light"] .border-white\/10 {
+  border-color: rgba(17, 17, 17, 0.09) !important;
+}
+
+html[data-theme="light"] .ring-white\/10 {
+  --tw-ring-color: rgba(17, 17, 17, 0.12) !important;
+}
+
+html[data-theme="light"] .volt-btn {
+  background-color: #ccff00;
+  color: #000000 !important;
+  box-shadow: inset 0 0 0 1px rgba(17, 17, 17, 0.12);
+}
+
+html[data-theme="light"] .markdown-body h1,
+html[data-theme="light"] .markdown-body h3,
+html[data-theme="light"] .markdown-body h4,
+html[data-theme="light"] .markdown-body strong {
+  color: #111111;
+}
+
+html[data-theme="light"] .markdown-body h2,
+html[data-theme="light"] .markdown-body a {
+  color: #4d7c0f;
+  border-color: rgba(17, 17, 17, 0.1);
+}
+
+html[data-theme="light"] .markdown-body p,
+html[data-theme="light"] .markdown-body ul,
+html[data-theme="light"] .markdown-body ol,
+html[data-theme="light"] .markdown-body td {
+  color: #3a3a3c;
+}
+
+html[data-theme="light"] .markdown-body blockquote {
+  background-color: rgba(77, 124, 15, 0.07);
+  border-left-color: #4d7c0f;
+  color: #1c1c1e;
+}
+
+html[data-theme="light"] .markdown-body code {
+  background-color: rgba(77, 124, 15, 0.1);
+  color: #3f6212;
+}
+
+html[data-theme="light"] .markdown-body thead {
+  background-color: #f2f2f7;
+}
+
+html[data-theme="light"] .markdown-body th {
+  color: #111111;
+  border-color: rgba(17, 17, 17, 0.12);
+}
+
+html[data-theme="light"] .markdown-body td {
+  border-color: rgba(17, 17, 17, 0.1);
+}
+
+html[data-theme="light"] .markdown-body tbody tr:nth-child(even) {
+  background-color: rgba(17, 17, 17, 0.02);
+}

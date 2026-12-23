@@ -202,6 +202,10 @@ export function calculateNutritionPlan(input: NutritionCalcInput): NutritionPlan
       : undefined;
 
   const meals = buildThreeMeals(training_day);
+  const rest_day_meals = buildThreeMeals(rest_day);
+  const high_carb_meals = high_carb_refeed_day
+    ? buildThreeMeals(high_carb_refeed_day)
+    : undefined;
   const hydration_liters: [number, number] = input.sex === 'male' ? [3.0, 4.0] : [2.0, 3.0];
   const daily_salt_g = input.sex === 'male' ? 7 : 5;
 
@@ -210,13 +214,13 @@ export function calculateNutritionPlan(input: NutritionCalcInput): NutritionPlan
       name: '一水肌酸（99.9%纯度）',
       dosage: '每日 3–5g（无需冲击期）',
       timing: '练后随碳水正餐或练前服用，每日持续不间断',
-      note: '增肌/减脂期均推荐，储水在肌细胞内保代谢与神经募集 [2026-02-08 00:00]',
+      note: '增肌/减脂期均推荐，储水在肌细胞内保代谢与神经募集',
     },
     {
       name: '电解质 / 练前补盐',
       dosage: '500ml水 + 2g食盐（出汗多可加电解质兑1–1.5L水）',
       timing: '力量训练前及练中小口啜饮',
-      note: '维持渗透压防抽筋、提升泵感；练腿防低血糖可配运动饮料 [2026-04-13 00:00]',
+      note: '维持渗透压防抽筋、提升泵感；练腿防低血糖可配运动饮料',
     },
   ];
 
@@ -225,7 +229,43 @@ export function calculateNutritionPlan(input: NutritionCalcInput): NutritionPlan
       name: '谷氨酰胺（减脂中后期可选）',
       dosage: '5–10g/天',
       timing: '练后随蛋白粉/餐后服用',
-      note: '仅在减脂中后期热量偏低、训练量较大时推荐使用 [2026-11-28 28:27]',
+      note: '仅在减脂中后期热量偏低、训练量较大时推荐使用',
+    });
+  }
+
+  const execution_rules: Array<{ title: string; detail: string; citation?: string }> = [
+    {
+      title: '200g 极简分装备餐法',
+      detail:
+        '主食与肉类按 200g 份量提前分装，降低每日称重摩擦；坚果优先原味无添加核桃，避免油炸调味坚果。',
+      citation: '[2026-08-31 00:00]',
+    },
+    {
+      title: '戒晚间零食「三天习惯重塑法则」',
+      detail:
+        '想戒掉夜宵或高糖零食只需严格守住前 3 天，多巴胺吃瘾回路即会明显回落，后续执行轻松很多。',
+      citation: '[2026-08-31 00:00]',
+    },
+    {
+      title: '耐高温用油与肠脑轴抗炎',
+      detail:
+        '高温烹调选用山茶油、牛油果油或少量动物油，避开大豆/玉米等种子油高温氧化；日常可搭配少量高可可黑巧与发酵食物护肠道。',
+      citation: '[2025-12-02 00:00]',
+    },
+  ];
+
+  if (input.goal === 'recomp' || input.goal === 'fat_loss') {
+    execution_rules.unshift({
+      title: '「有胃气则生」与低热量高营养',
+      detail:
+        '餐前保持轻微规律饥饿感而非撑到胃滞，优先高营养密度原型食物；增肌减脂同步依赖训练质量、足量蛋白、深睡眠与低炎症四要素协同。',
+      citation: '[2025-12-02 00:00]',
+    });
+    execution_rules.push({
+      title: '状态不佳排查与安全红线',
+      detail:
+        '若长期核心募集差或莫名疲劳可尝试短期停麸质观察；普通减脂/同步期严禁模仿备赛末周的极端断水或极端低钠操作。',
+      citation: '[2026-06-20 00:00]',
     });
   }
 
@@ -238,17 +278,22 @@ export function calculateNutritionPlan(input: NutritionCalcInput): NutritionPlan
     rest_day,
     high_carb_refeed_day,
     meals,
+    rest_day_meals,
+    high_carb_meals,
     hydration_liters,
     hydration_cutoff: '20:00 前饮毕（避免起夜打断深睡眠）',
     daily_salt_g,
     preworkout_salt_g: 2,
     vegetables_g: [500, 800],
     supplements,
+    execution_rules,
     citations: [
       '[2026-03-20 01:28]',
       '[2026-08-25 05:42]',
       '[2026-01-06 02:22]',
       '[2026-08-12 15:04]',
+      '[2025-12-02 00:00]',
+      '[2026-08-31 00:00]',
     ],
   };
 }

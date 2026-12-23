@@ -205,6 +205,13 @@ export class SqliteTrainingRepository implements TrainingRepository {
     return this.mapWorkoutSession(row, sets);
   }
 
+  deleteWorkoutSession(userId: string, sessionId: string): boolean {
+    const res = this.db
+      .prepare(`DELETE FROM workout_sessions WHERE session_id = ? AND user_id = ?`)
+      .run(sessionId, userId);
+    return Number(res.changes ?? 0) > 0;
+  }
+
   listWorkoutSessions(
     userId: string,
     options?: { sinceDate?: string; limit?: number },

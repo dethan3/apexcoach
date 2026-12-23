@@ -115,6 +115,27 @@ export const RETRIEVAL_BENCHMARK_CASES: BenchmarkCase[] = [
     expectedKeywords: ['低血糖', '氮泵', '运动饮料'],
     description: '高消耗下肢训练血糖与氮泵时机',
   },
+  {
+    id: 'bili-01',
+    query: '根据能力怎么选择深蹲模式泽奇蹲颈前深蹲足弓外八',
+    expectedDomain: 'hypertrophy',
+    expectedKeywords: ['深蹲', '泽奇蹲', '足弓'],
+    description: 'B站新源：深蹲四级能力进阶与足弓标准',
+  },
+  {
+    id: 'bili-02',
+    query: '增肌减脂同时进行四要素麸质影响小脑和高温植物油怎么选油',
+    expectedDomain: 'nutrition',
+    expectedKeywords: ['麸质', '增肌减脂', '植物油'],
+    description: 'B站新源：增肌减脂同步、麸质排查与烹饪油选择',
+  },
+  {
+    id: 'bili-03',
+    query: '缝匠肌外旋和悬垂举腿悬挂带怎么避免耸肩屈髋肌代偿',
+    expectedDomain: 'hypertrophy',
+    expectedKeywords: ['缝匠肌', '悬垂举腿', '屈髋'],
+    description: 'B站新源：缝匠肌外旋与悬垂举腿细节',
+  },
 ];
 
 export interface BenchmarkCaseResult {

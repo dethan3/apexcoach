@@ -108,10 +108,36 @@ export interface PlannedTrainingDay {
   notes?: string;
 }
 
+export interface PlanAssessmentSummary {
+  recommended_split_reason: string;
+  warmup_duration_min: string;
+  initial_intensity: string;
+  session_duration_min: number;
+  recommended_days_per_week: number;
+  equipment_adaptations?: string[];
+  focus_areas?: string[];
+  coach_note?: string;
+  ai_generated?: boolean;
+}
+
+export interface CalendarDaySlot {
+  date: string; // YYYY-MM-DD
+  weekday: number; // 1 (Mon) .. 7 (Sun)
+  weekday_label: string; // 周一 .. 周日
+  is_today: boolean;
+  is_rest_day: boolean;
+  completed: boolean;
+  day_index: number | null;
+  day_label: string | null;
+  short_label: string | null;
+}
+
 export interface TrainingPlanPayload {
   split_type: string;
   target_level: string;
   weekly_frequency: string;
+  training_weekdays?: number[]; // 1=Mon .. 7=Sun
+  assessment_summary?: PlanAssessmentSummary;
   safety_guardrails: string[];
   fatigue_rules: string;
   source_card_id?: string;
@@ -168,12 +194,15 @@ export interface NutritionPlanPayload {
   rest_day: MacroTargets;
   high_carb_refeed_day?: MacroTargets;
   meals: PlannedMeal[];
+  rest_day_meals?: PlannedMeal[];
+  high_carb_meals?: PlannedMeal[];
   hydration_liters: [number, number];
   hydration_cutoff: string;
   daily_salt_g: number;
   preworkout_salt_g: number;
   vegetables_g: [number, number];
   supplements: Array<{ name: string; dosage: string; timing: string; note: string }>;
+  execution_rules?: Array<{ title: string; detail: string; citation?: string }>;
   citations: string[];
 }
 

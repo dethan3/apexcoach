@@ -4,19 +4,22 @@
 
 ---
 
-## 一、当前资产总览（1 号种子源：`douyin_tanchengyi` 谭成义）
+## 一、当前资产总览（2 个数据来源，共 **127 条** 干货视频）
+
+- **1 号源 `douyin_tanchengyi`（谭成义 · 抖音）**：122 条（2025-09-19 ～ 2026-12-16）
+- **2 号源 `bilibili_tanchengyi`（谭成义 · B站独有增量）**：5 条（2025-10-25 ～ 2026-08-31，已与抖音 122 条做双维去重并过滤纯 BGM/生活 vlog）
 
 | 资产层级 | 路径 | 规模统计 | 用途 |
 | :--- | :--- | :--- | :--- |
 | **配置与契约** | `config/`、`schema/` | 4 份规范文件 | 多源注册表、可扩展学科树、JSON Schema 与通用 SQL DDL |
-| **01 原始精校字幕** | `sources/douyin_tanchengyi/01_subtitles/` | **122 份**（68,332 句） | 秒级时间戳原始底账，保留完整回溯能力 |
-| **02 高质量纯文本文章** | `sources/douyin_tanchengyi/02_articles/` | **122 篇**（566,608 字） | 去口水噪声、逻辑分章、保留时间锚点的流畅文章 |
-| **03 语义段落切片** | `sources/douyin_tanchengyi/03_chunks.jsonl` | **852 条** | 300～600 字语义块，供未来向量检索与 BM25 全文检索直接入库 |
-| **04 卡片与原子观点** | `sources/douyin_tanchengyi/04_cards_and_claims.jsonl` | **219 张卡片 + 474 条观点** | 结构化实体 + 带适用前提（`applicable_context`）的原子观点，支持多源冲突治理 |
-| **权威实体库与词典** | `canonical/entities/`、`canonical/concepts.json` | **5 类实体 + 2475 个概念** | 动作(106)、诊断(32)、计划(23)、营养(17)、理念(41) |
+| **01 原始精校字幕** | `sources/*/01_subtitles/` | **127 份**（69,709 句） | 秒级时间戳原始底账，保留完整回溯能力 |
+| **02 高质量纯文本文章** | `sources/*/02_articles/` | **127 篇**（579,896 字） | 去口水噪声、逻辑分章、保留时间锚点的流畅文章 |
+| **03 语义段落切片** | `sources/*/03_chunks.jsonl` | **873 条**（852 + 21） | 300～600 字语义块，供未来向量检索与 BM25 全文检索直接入库 |
+| **04 卡片与原子观点** | `sources/*/04_cards_and_claims.jsonl` | **232 张卡片 + 494 条观点** | 结构化实体 + 带适用前提（`applicable_context`）的原子观点，支持多源冲突治理 |
+| **权威实体库与词典** | `canonical/entities/`、`canonical/concepts.json` | **5 类实体 + 2,550 个概念** | 动作(113)、诊断(33)、计划(23)、营养(21)、理念(42) |
 | **专题权威知识手册** | `canonical/books/` | **8 本手册**（194,939 字） | 跨期合并去重、标注 2025→2026 演进、附内联视频时间戳溯源 |
 
-**卡片跨学科分布**：`hypertrophy` (117) · `rehab` (60) · `nutrition` (24) · `recovery` (16) · `performance` (2)
+**卡片跨学科分布**：`hypertrophy` (122) · `rehab` (63) · `nutrition` (29) · `recovery` (16) · `performance` (2)
 
 ---
 

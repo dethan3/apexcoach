@@ -22,6 +22,7 @@ import type {
   UserRepository,
 } from '../interfaces.js';
 import { SQLITE_MIGRATIONS } from './schema.js';
+import { SqliteAuthRepository } from './auth-repository.js';
 import { SqliteTrainingRepository } from './training-repository.js';
 
 function float32ToBuffer(vec: Float32Array | null): Buffer | null {
@@ -425,6 +426,12 @@ export class SqliteKnowledgeRepository implements KnowledgeRepository {
     if (options?.cardTypes?.length) {
       where.push(`k.card_type IN (${options.cardTypes.map(() => '?').join(', ')})`);
       params.push(...options.cardTypes);
+    }
+    if (options?.sourceIds?.length) {
+      where.push(
+        `EXISTS (SELECT 1 FROM json_each(k.source_ids_json) WHERE value IN (${options.sourceIds.map(() => '?').join(', ')}))`,
+      );
+      params.push(...options.sourceIds);
     }
 
     const sql = `
@@ -862,10 +869,12 @@ export function createSqliteRepositories(dbPath: string): {
   knowledge: SqliteKnowledgeRepository;
   users: SqliteUserRepository;
   training: SqliteTrainingRepository;
+  auth: SqliteAuthRepository;
 } {
   const knowledge = new SqliteKnowledgeRepository(dbPath);
   knowledge.migrate();
   const users = new SqliteUserRepository(knowledge.db);
   const training = new SqliteTrainingRepository(knowledge.db);
-  return { knowledge, users, training };
+  const auth = new SqliteAuthRepository(knowledge.db);
+  return { knowledge, users, training, auth };
 }

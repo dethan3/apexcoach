@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
@@ -49,6 +50,11 @@ Usage:
   pnpm embed [--source <source_id>] [--batch N] Build missing chunk embeddings via configured provider
   pnpm search "<query>" [--domain <domain>]    Run hybrid retrieval with [YYYY-MM-DD MM:SS] citations
   pnpm eval:retrieval                          Run multi-domain retrieval benchmark
+  pnpm admin list                              List all registered accounts and roles
+  pnpm admin create <user> <pass> [name]       Create an admin account directly from server CLI
+  pnpm admin promote <user>                    Promote an existing user to admin
+  pnpm admin demote <user>                     Demote an admin back to member
+  pnpm admin reset-password <user> <newpass>   Reset a user's password and revoke old sessions
   tsx apps/cli/src/index.ts calc-nutrition --sex male --weight 80 --goal fat_loss --hours 5
   tsx apps/cli/src/index.ts ask "<question>" [--user <user_id>]
   tsx apps/cli/src/index.ts stats              Show database counts
@@ -56,9 +62,103 @@ Usage:
     return;
   }
 
-  const { knowledge: repo, users: userRepo, training: trainingRepo } =
+  const { knowledge: repo, users: userRepo, training: trainingRepo, auth: authRepo } =
     createSqliteRepositories(dbPath);
   try {
+    if (command === 'admin') {
+      const [sub, ...args] = rest;
+      const hashPwd = (pwd: string) => {
+        const salt = crypto.randomBytes(16).toString('hex');
+        const derived = crypto.scryptSync(pwd, salt, 64).toString('hex');
+        return `${salt}:${derived}`;
+      };
+
+      if (!sub || sub === 'list') {
+        const users = authRepo.listUsers();
+        if (users.length === 0) {
+          console.log('(No accounts registered yet)');
+          return;
+        }
+        console.log(`Accounts (${users.length}):`);
+        for (const u of users) {
+          console.log(
+            `  - [${u.role.padEnd(6)}] ${u.username} (${u.display_name}) | id=${u.user_id} | last_login=${u.last_login_at ?? 'never'}`,
+          );
+        }
+        return;
+      }
+
+      if (sub === 'create') {
+        const [username, password, displayName] = args;
+        if (!username || !password || password.length < 6) {
+          console.error('Usage: pnpm admin create <username> <password(>=6 chars)> [display_name]');
+          process.exitCode = 1;
+          return;
+        }
+        const normalized = username.trim().toLowerCase();
+        if (authRepo.getUserByUsername(normalized)) {
+          console.error(`User "${normalized}" already exists. Use "pnpm admin promote ${normalized}" instead.`);
+          process.exitCode = 1;
+          return;
+        }
+        const now = new Date().toISOString();
+        const userId = `u_${crypto.randomUUID().slice(0, 12)}`;
+        authRepo.createUser({
+          user_id: userId,
+          username: normalized,
+          display_name: (displayName || username).trim(),
+          password_hash: hashPwd(password),
+          role: 'admin',
+          created_at: now,
+          last_login_at: null,
+        });
+        console.log(`Created admin account: ${normalized} (id=${userId})`);
+        return;
+      }
+
+      if (sub === 'promote' || sub === 'demote') {
+        const [username] = args;
+        if (!username) {
+          console.error(`Usage: pnpm admin ${sub} <username>`);
+          process.exitCode = 1;
+          return;
+        }
+        const user = authRepo.getUserByUsername(username);
+        if (!user) {
+          console.error(`User "${username}" not found.`);
+          process.exitCode = 1;
+          return;
+        }
+        const nextRole = sub === 'promote' ? 'admin' : 'member';
+        authRepo.updateRole(user.user_id, nextRole);
+        console.log(`Updated role: ${user.username} -> ${nextRole}`);
+        return;
+      }
+
+      if (sub === 'reset-password') {
+        const [username, newPassword] = args;
+        if (!username || !newPassword || newPassword.length < 6) {
+          console.error('Usage: pnpm admin reset-password <username> <new_password(>=6 chars)>');
+          process.exitCode = 1;
+          return;
+        }
+        const user = authRepo.getUserByUsername(username);
+        if (!user) {
+          console.error(`User "${username}" not found.`);
+          process.exitCode = 1;
+          return;
+        }
+        authRepo.updatePasswordHash(user.user_id, hashPwd(newPassword));
+        authRepo.deleteSessionsForUser(user.user_id);
+        console.log(`Password reset and sessions revoked for: ${user.username}`);
+        return;
+      }
+
+      console.error(`Unknown admin subcommand: ${sub}`);
+      process.exitCode = 1;
+      return;
+    }
+
     if (command === 'ingest') {
       const sourceId = getFlagValue(rest, '--source');
       const report = ingestKnowledgePack(repo, {

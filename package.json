@@ -16,7 +16,8 @@
     "ingest": "pnpm --filter @apexcoach/cli exec tsx src/index.ts ingest",
     "embed": "pnpm --filter @apexcoach/cli exec tsx src/index.ts embed",
     "search": "pnpm --filter @apexcoach/cli exec tsx src/index.ts search",
-    "eval:retrieval": "pnpm --filter @apexcoach/cli exec tsx src/index.ts eval-retrieval"
+    "eval:retrieval": "pnpm --filter @apexcoach/cli exec tsx src/index.ts eval-retrieval",
+    "admin": "pnpm --filter @apexcoach/cli exec tsx src/index.ts admin"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

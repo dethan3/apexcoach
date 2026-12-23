@@ -127,14 +127,28 @@ describe('Phase 2: Calculators, Planning, Logging & Progress Verification', () =
       expect(tp.version).toBe(1);
       expect(tp.payload.days).toHaveLength(3);
       expect(tp.payload.safety_guardrails.some((g) => g.includes('肩部防伤护栏'))).toBe(true);
+      expect(tp.payload.safety_guardrails.some((g) => g.includes('两层一步爬楼'))).toBe(true);
       const bench = tp.payload.days[0]!.exercises[0]!;
-      expect(bench.video_demo?.url).toContain('douyin.com');
+      expect(bench.video_demo?.url).toMatch(/bilibili\.com|douyin\.com/);
       expect(bench.video_demo?.citation_tag).toMatch(/^\[\d{4}-\d{2}-\d{2} \d{1,2}:\d{2}\]$/);
 
-      // 2. Generate deterministic nutrition plan
+      // Verify newly enriched Bilibili squat tier + hip rotation warmup + deep-link URLs
+      const legDay = tp.payload.days[2]!;
+      expect(legDay.warmups[0]!.name).toContain('泡沫轴抵膝内侧髋关节内外旋');
+      expect(legDay.warmups[0]!.video_demo?.url).toContain('bilibili.com');
+      const squat = legDay.exercises[0]!;
+      expect(squat.name).toContain('四级进阶');
+      expect(squat.video_demo?.url).toContain('bilibili.com');
+
+      // 2. Generate deterministic nutrition plan with Bilibili execution rules
       const np = planner.generateAndSaveNutritionPlan(profile, { weeklyTrainingHours: 5 });
       expect(np.payload.training_day.carbs_g).toBe(200); // 80 * 2.5
       expect(np.payload.training_day.protein_g).toBe(128); // 80 * 1.6
+      expect(np.payload.execution_rules?.length).toBeGreaterThanOrEqual(4);
+      expect(np.payload.execution_rules?.some((r) => r.title.includes('三天习惯重塑法则'))).toBe(
+        true,
+      );
+      expect(np.payload.execution_rules?.some((r) => r.title.includes('有胃气则生'))).toBe(true);
 
       // 3. Log 10-day daily check-ins (showing healthy fat-loss & sudden morning HR spike on latest day)
       const weights = [80.4, 80.2, 80.0, 79.8, 79.6, 79.5, 79.3, 79.1];
@@ -221,7 +235,34 @@ describe('Phase 2: Calculators, Planning, Logging & Progress Verification', () =
       // 6. In-workout troubleshooting returns diagnosis & video links
       const trouble = await planner.troubleshootExercise('卧推', '肩膀前侧痛');
       expect(trouble.diagnoses.length).toBeGreaterThan(0);
-      expect(trouble.diagnoses[0]!.video_demo?.url).toContain('douyin.com');
+      expect(trouble.diagnoses[0]!.video_demo?.url).toMatch(/bilibili\.com|douyin\.com/);
+
+      // 7. Equipment-aware auto-adaptation & one-tap exercise swap
+      const miniGymUser: UserProfileRecord = {
+        ...profile,
+        user_id: 'u_mini_gym',
+        display_name: '简配健身房新手',
+        experience_level: 'beginner',
+        equipment: ['可调哑铃', '弹力带'],
+      };
+      users.upsertUserProfile(miniGymUser);
+      const adaptedPlan = await planner.generateAndSaveTrainingPlan(miniGymUser, {
+        daysPerWeek: 3,
+        isHomeWorkout: false,
+        focusAreas: ['背'],
+      });
+      expect(adaptedPlan.payload.split_type).toContain('上下肢二分化');
+      expect(adaptedPlan.payload.assessment_summary?.equipment_adaptations?.length).toBeGreaterThan(0);
+      const firstEx = adaptedPlan.payload.days[0]!.exercises[0]!;
+      expect(firstEx.alternatives?.length).toBeGreaterThan(0);
+      const altName = firstEx.alternatives![0]!.name;
+      const swapped = await planner.swapExerciseInActivePlan(
+        miniGymUser.user_id,
+        adaptedPlan.payload.days[0]!.day_index,
+        firstEx.exercise_key,
+        altName,
+      );
+      expect(swapped?.payload.days[0]!.exercises[0]!.name).toBe(altName);
     } finally {
       knowledge.close();
     }

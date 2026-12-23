@@ -1,5 +1,6 @@
 import type {
   BodyMetricRecord,
+  CalendarDaySlot,
   DailyLogRecord,
   NutritionPlanRecord,
   ReviewReportRecord,
@@ -9,19 +10,87 @@ import type {
   WorkoutSessionRecord,
 } from '@apexcoach/shared';
 
+export interface AuthUser {
+  user_id: string;
+  username: string;
+  display_name: string;
+  role: 'admin' | 'member';
+  created_at: string;
+  last_login_at: string | null;
+}
+
+let unauthorizedHandler: (() => void) | null = null;
+
+export function setUnauthorizedHandler(fn: (() => void) | null) {
+  unauthorizedHandler = fn;
+}
+
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, {
+    credentials: 'include',
     headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
     ...init,
   });
   if (!res.ok) {
+    if (res.status === 401 && !url.startsWith('/api/auth/')) {
+      unauthorizedHandler?.();
+    }
     const text = await res.text().catch(() => '');
-    throw new Error(text || `HTTP ${res.status}`);
+    let message = text || `HTTP ${res.status}`;
+    try {
+      const parsed = JSON.parse(text) as { error?: string };
+      if (parsed?.error) message = parsed.error;
+    } catch {
+      // keep raw text
+    }
+    throw new Error(message);
   }
   return (await res.json()) as T;
 }
 
 export const api = {
+  authMe: () =>
+    request<{
+      authenticated: boolean;
+      user: AuthUser | null;
+      invite_code_required: boolean;
+      has_users: boolean;
+    }>('/api/auth/me'),
+
+  authRegister: (payload: {
+    username: string;
+    password: string;
+    display_name: string;
+    invite_code?: string;
+  }) =>
+    request<{ user: AuthUser }>('/api/auth/register', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  authLogin: (payload: { username: string; password: string }) =>
+    request<{ user: AuthUser }>('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  authLogout: () =>
+    request<{ ok: boolean }>('/api/auth/logout', {
+      method: 'POST',
+    }),
+
+  authChangePassword: (payload: { current_password: string; new_password: string }) =>
+    request<{ ok: boolean }>('/api/auth/change-password', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  authUpdateProfile: (payload: { display_name: string }) =>
+    request<{ user: AuthUser }>('/api/auth/profile', {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+
   getHealth: () =>
     request<{
       ok: boolean;
@@ -63,9 +132,12 @@ export const api = {
     userId: string,
     opts?: {
       days_per_week?: number;
+      training_weekdays?: number[];
+      session_duration_min?: number;
       weekly_training_hours?: number;
       body_type?: 'easy_gain' | 'balanced' | 'hard_gain';
       is_home_workout?: boolean;
+      focus_areas?: string[];
     },
   ) =>
     request<{ training_plan: TrainingPlanRecord; nutrition_plan: NutritionPlanRecord }>(
@@ -73,7 +145,57 @@ export const api = {
       { method: 'POST', body: JSON.stringify(opts ?? {}) },
     ),
 
-  getToday: (userId: string) =>
+  previewPlans: (
+    userId: string,
+    payload: {
+      profile: Omit<UserProfileRecord, 'created_at' | 'updated_at'>;
+      days_per_week?: number;
+      training_weekdays?: number[];
+      session_duration_min?: number;
+      weekly_training_hours?: number;
+      body_type?: 'easy_gain' | 'balanced' | 'hard_gain';
+      is_home_workout?: boolean;
+      focus_areas?: string[];
+    },
+  ) =>
+    request<{ training_plan: TrainingPlanRecord; nutrition_plan: NutritionPlanRecord }>(
+      `/api/plans/${userId}/preview`,
+      { method: 'POST', body: JSON.stringify(payload) },
+    ),
+
+  commitPlans: (
+    userId: string,
+    payload: {
+      profile: Omit<UserProfileRecord, 'created_at' | 'updated_at'>;
+      training_plan: TrainingPlanRecord;
+      nutrition_plan: NutritionPlanRecord;
+    },
+  ) =>
+    request<{
+      profile: UserProfileRecord;
+      training_plan: TrainingPlanRecord;
+      nutrition_plan: NutritionPlanRecord;
+    }>(`/api/plans/${userId}/commit`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  swapExercise: (
+    userId: string,
+    payload: { day_index: number; exercise_key: string; alternative_name: string },
+  ) =>
+    request<{ training_plan: TrainingPlanRecord }>(`/api/plans/${userId}/swap-exercise`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  updatePlanSchedule: (userId: string, training_weekdays: number[]) =>
+    request<{ training_plan: TrainingPlanRecord }>(`/api/plans/${userId}/schedule`, {
+      method: 'PATCH',
+      body: JSON.stringify({ training_weekdays }),
+    }),
+
+  getToday: (userId: string, dayIndex?: number) =>
     request<{
       preview: {
         fatigue: {
@@ -91,6 +213,16 @@ export const api = {
         has_active_plan: boolean;
         plan_id: string | null;
         plan_title: string | null;
+        today_date: string;
+        today_weekday_label: string;
+        is_today_rest_day: boolean;
+        today_completed: boolean;
+        weekly_calendar: CalendarDaySlot[];
+        available_days: Array<{
+          day_index: number;
+          day_label: string;
+          focus: string;
+        }>;
         next_day: TrainingPlanRecord['payload']['days'][number] | null;
         exercise_targets: Record<
           string,
@@ -103,7 +235,12 @@ export const api = {
       };
       nutrition_plan: NutritionPlanRecord | null;
       recent_logs: DailyLogRecord[];
-    }>(`/api/today/${userId}`),
+    }>(`/api/today/${userId}${dayIndex ? `?day_index=${dayIndex}` : ''}`),
+
+  deleteWorkout: (sessionId: string) =>
+    request<{ ok: boolean }>(`/api/workouts/${encodeURIComponent(sessionId)}`, {
+      method: 'DELETE',
+    }),
 
   logWorkout: (payload: {
     user_id: string;
@@ -250,4 +387,46 @@ export const api = {
       text: string;
       citations: string[];
     }>('/api/coach/ask', { method: 'POST', body: JSON.stringify(payload) }),
+
+  askCoachStream: async (
+    payload: {
+      question: string;
+      user_id?: string;
+      history?: Array<{ role: 'user' | 'assistant'; content: string }>;
+    },
+    onDelta: (delta: string) => void,
+  ): Promise<void> => {
+    const res = await fetch('/api/coach/ask/stream', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      if (res.status === 401) unauthorizedHandler?.();
+      const text = await res.text().catch(() => '');
+      throw new Error(text || `HTTP ${res.status}`);
+    }
+    const reader = res.body?.getReader();
+    if (!reader) throw new Error('浏览器不支持流式响应');
+
+    const decoder = new TextDecoder();
+    let buffer = '';
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const events = buffer.split('\n\n');
+      buffer = events.pop() ?? '';
+      for (const evt of events) {
+        const line = evt.split('\n').find((l) => l.startsWith('data: '));
+        if (!line) continue;
+        const raw = line.slice(6).trim();
+        if (!raw) continue;
+        const parsed = JSON.parse(raw) as { delta?: string; error?: string; done?: boolean };
+        if (parsed.error) throw new Error(parsed.error);
+        if (parsed.delta) onDelta(parsed.delta);
+      }
+    }
+  },
 };

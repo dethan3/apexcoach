@@ -12,7 +12,7 @@ interface Props {
  * Apple Fitness-inspired concentric triple activity rings:
  * Outer (#FA114F): Workout sets completion
  * Middle (#CCFF00): Nutrition / fuel readiness
- * Inner (#00E5FF): Recovery & fatigue readiness
+ * Inner (#34D399): Recovery & fatigue readiness
  */
 export function ActivityRings({
   workoutPct,
@@ -23,9 +23,9 @@ export function ActivityRings({
   const clamp = (v: number) => Math.max(4, Math.min(100, v));
 
   const rings = [
-    { r: 44, pct: clamp(workoutPct), color: '#FA114F', bg: 'rgba(250, 17, 79, 0.18)' },
+    { r: 44, pct: clamp(workoutPct), color: '#FA114F', bg: 'rgba(250, 17, 79, 0.16)' },
     { r: 32, pct: clamp(nutritionPct), color: '#CCFF00', bg: 'rgba(204, 255, 0, 0.16)' },
-    { r: 20, pct: clamp(readinessPct), color: '#00E5FF', bg: 'rgba(0, 229, 255, 0.18)' },
+    { r: 20, pct: clamp(readinessPct), color: '#34D399', bg: 'rgba(52, 211, 153, 0.16)' },
   ];
 
   return (

@@ -1,8 +1,138 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Markdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 import { BookOpen, ChevronDown, ChevronUp, Search } from 'lucide-react';
 import { api } from '../api';
+import { showToast } from '../components/Toast';
 import { VideoDemoBadge } from '../components/VideoDemoBadge';
+
+const DOMAIN_LABELS: Record<string, string> = {
+  hypertrophy: '力量肌肥大',
+  nutrition: '运动营养',
+  rehab: '运动康复',
+  recovery: '疲劳恢复',
+  performance: '运动表现',
+};
+
+const CARD_TYPE_LABELS: Record<string, string> = {
+  exercise: '动作要领',
+  diagnosis: '痛感与排障',
+  program: '训练方案',
+  nutrition_rule: '营养原则',
+  supplement: '补剂说明',
+  concept: '核心原理',
+  recovery: '恢复策略',
+};
+
+const PAYLOAD_FIELD_LABELS: Record<string, string> = {
+  summary: '核心要点',
+  description: '说明',
+  target_muscle: '目标肌群',
+  target_muscles: '目标肌群',
+  primary_muscles: '主要肌群',
+  secondary_muscles: '协同肌群',
+  equipment: '所需器械',
+  cues: '发力与动作提示',
+  execution_cues: '动作要领',
+  key_cues: '关键提示',
+  steps: '执行步骤',
+  setup: '准备姿势',
+  common_mistakes: '常见错误',
+  mistakes: '常见错误',
+  pitfalls: '容易踩坑',
+  symptom: '常见表现',
+  root_cause: '背后原因',
+  causes: '常见原因',
+  solution: '解决与改善',
+  solutions: '改善方法',
+  fix: '调整方法',
+  rehab_protocol: '康复建议',
+  contraindications: '注意事项与禁忌',
+  safety: '安全提示',
+  safety_notes: '安全提示',
+  progression: '进阶方式',
+  regression: '退阶方式',
+  alternatives: '替代动作',
+  dosage: '建议剂量',
+  timing: '使用时机',
+  mechanism: '作用机制',
+  rule: '执行原则',
+  rules: '执行原则',
+  applicable_context: '适用场景',
+  notes: '补充说明',
+};
+
+function renderPayloadValue(v: unknown): string[] {
+  if (v == null) return [];
+  if (typeof v === 'string') {
+    const trimmed = v.trim();
+    return trimmed ? [trimmed] : [];
+  }
+  if (typeof v === 'number' || typeof v === 'boolean') {
+    return [String(v)];
+  }
+  if (Array.isArray(v)) {
+    return v
+      .flatMap((item) => {
+        if (typeof item === 'string') return item.trim() ? [item.trim()] : [];
+        if (item && typeof item === 'object') {
+          const obj = item as Record<string, unknown>;
+          const label = obj.name || obj.title || obj.step || obj.cue;
+          const detail = obj.detail || obj.desc || obj.note || obj.reason || obj.prescription;
+          if (label && detail) return [`${String(label)}：${String(detail)}`];
+          if (label) return [String(label)];
+          return [
+            Object.values(obj)
+              .filter((x) => x != null && String(x).trim() !== '')
+              .map(String)
+              .join(' · '),
+          ];
+        }
+        return [String(item)];
+      })
+      .filter(Boolean);
+  }
+  if (typeof v === 'object') {
+    return Object.entries(v as Record<string, unknown>)
+      .map(([k, val]) => {
+        const subLabel = PAYLOAD_FIELD_LABELS[k] ?? k;
+        const lines = renderPayloadValue(val);
+        return lines.length > 0 ? `${subLabel}：${lines.join('；')}` : '';
+      })
+      .filter(Boolean);
+  }
+  return [];
+}
+
+interface ParsedBookMarkdown {
+  meta: Record<string, string>;
+  body: string;
+}
+
+function parseBookMarkdown(raw: string): ParsedBookMarkdown {
+  const match = raw.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n*/);
+  const meta: Record<string, string> = {};
+  let body = raw;
+  if (match) {
+    for (const line of match[1]!.split(/\r?\n/)) {
+      const idx = line.indexOf(':');
+      if (idx === -1) continue;
+      const key = line.slice(0, idx).trim();
+      const val = line
+        .slice(idx + 1)
+        .trim()
+        .replace(/^["']|["']$/g, '');
+      if (key && val) meta[key] = val;
+    }
+    body = raw.slice(match[0].length);
+  }
+  // Strip trailing Obsidian reference source index section (relative local .md links)
+  body = body
+    .replace(/(?:\r?\n)+---\s*(?:\r?\n)+##\s+[^\r\n]*参考源文章索引表[\s\S]*$/, '')
+    .replace(/(?:\r?\n)+##\s+[^\r\n]*参考源文章索引表[\s\S]*$/, '')
+    .trimEnd();
+  return { meta, body };
+}
 
 const DOMAINS = [
   { id: '', label: '全部学科' },
@@ -10,9 +140,19 @@ const DOMAINS = [
   { id: 'nutrition', label: '运动营养' },
   { id: 'rehab', label: '运动康复' },
   { id: 'recovery', label: '疲劳恢复' },
+  { id: 'performance', label: '运动表现' },
 ];
 
-const HOT_QUERIES = ['卧推肩痛', '背阔肌发力', '一水肌酸', '三分化', '足背屈受限', '晨脉疲劳'];
+const HOT_QUERIES = [
+  '卧推肩痛',
+  '背阔肌发力',
+  '深蹲进阶',
+  '一水肌酸',
+  '增肌减脂同步',
+  '三分化',
+  '足背屈受限',
+  '晨脉疲劳',
+];
 
 export function WikiView() {
   const [tab, setTab] = useState<'search' | 'books'>('search');
@@ -30,12 +170,19 @@ export function WikiView() {
   );
   const [loadingBook, setLoadingBook] = useState(false);
 
+  const parsedBook = useMemo(
+    () => (activeBook ? parseBookMarkdown(activeBook.content) : null),
+    [activeBook],
+  );
+
   async function runSearch(q = query, d = domain) {
     if (!q.trim()) return;
     setSearching(true);
     try {
       const res = await api.searchKnowledge(q, d || undefined);
       setSearchRes(res);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '搜索失败，请稍后重试', 'error');
     } finally {
       setSearching(false);
     }
@@ -43,10 +190,15 @@ export function WikiView() {
 
   useEffect(() => {
     runSearch();
-    api.listBooks().then((r) => {
-      setBooks(r.books);
-      if (r.books[0]) loadBook(r.books[0].id);
-    });
+    api
+      .listBooks()
+      .then((r) => {
+        setBooks(r.books);
+        if (r.books[0]) loadBook(r.books[0].id);
+      })
+      .catch((err) => {
+        showToast(err instanceof Error ? err.message : '加载专题手册目录失败', 'error');
+      });
   }, []);
 
   async function loadBook(bookId: string) {
@@ -54,6 +206,8 @@ export function WikiView() {
     try {
       const b = await api.getBook(bookId);
       setActiveBook(b);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '加载手册内容失败', 'error');
     } finally {
       setLoadingBook(false);
     }
@@ -98,7 +252,7 @@ export function WikiView() {
               className="min-w-60 flex-1 rounded-full bg-[#1C1C1E] px-5 py-3 text-sm text-white outline-none ring-1 ring-white/10 focus:ring-[#CCFF00]"
             />
             <button type="submit" disabled={searching} className="volt-btn rounded-full px-6 py-3 text-sm">
-              {searching ? '检索中...' : '混合检索'}
+              {searching ? '搜索中...' : '搜索'}
             </button>
           </form>
 
@@ -137,17 +291,26 @@ export function WikiView() {
           {searchRes && (
             <div className="grid gap-4 lg:grid-cols-3">
               <div className="space-y-3 lg:col-span-2">
-                <div className="text-[11px] font-black uppercase tracking-widest text-neutral-500">
-                  KNOWLEDGE CARDS ({searchRes.cards.length})
+                <div className="text-xs font-bold text-neutral-400">
+                  相关动作与要点（{searchRes.cards.length}）
                 </div>
                 {searchRes.cards.map((item) => {
                   const isOpen = expandedCard === item.card.card_id;
+                  const domainLabel = DOMAIN_LABELS[item.card.domain] ?? item.card.domain;
+                  const typeLabel = CARD_TYPE_LABELS[item.card.card_type] ?? item.card.card_type;
+                  const payloadEntries = Object.entries(item.card.payload)
+                    .map(([k, v]) => ({
+                      key: k,
+                      label: PAYLOAD_FIELD_LABELS[k] ?? k,
+                      lines: renderPayloadValue(v),
+                    }))
+                    .filter((entry) => entry.lines.length > 0);
                   return (
                     <div key={item.card.card_id} className="apple-card p-5">
                       <div className="flex flex-wrap items-start justify-between gap-2">
                         <div>
-                          <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-[10px] font-bold uppercase text-[#CCFF00]">
-                            {item.card.domain} · {item.card.card_type}
+                          <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-[11px] font-bold text-[#CCFF00]">
+                            {domainLabel} · {typeLabel}
                           </span>
                           <h3 className="mt-2 text-base font-extrabold text-white">
                             {item.card.title}
@@ -176,14 +339,22 @@ export function WikiView() {
                       </div>
                       {isOpen && (
                         <div className="mt-3 space-y-2 border-t border-white/[0.08] pt-3 text-xs text-neutral-300">
-                          {Object.entries(item.card.payload).map(([k, v]) => (
-                            <div key={k} className="rounded-2xl bg-black/50 p-3">
-                              <div className="mb-1 text-[10px] font-bold uppercase text-neutral-500">
-                                {k}
+                          {payloadEntries.map((entry) => (
+                            <div key={entry.key} className="rounded-2xl bg-black/50 p-3.5">
+                              <div className="mb-1.5 text-[11px] font-bold text-[#CCFF00]/90">
+                                {entry.label}
                               </div>
-                              <div className="whitespace-pre-wrap leading-relaxed">
-                                {typeof v === 'string' ? v : JSON.stringify(v, null, 2)}
-                              </div>
+                              {entry.lines.length === 1 ? (
+                                <div className="leading-relaxed text-neutral-200">
+                                  {entry.lines[0]}
+                                </div>
+                              ) : (
+                                <ul className="list-disc space-y-1 pl-4 leading-relaxed text-neutral-200">
+                                  {entry.lines.map((line, i) => (
+                                    <li key={i}>{line}</li>
+                                  ))}
+                                </ul>
+                              )}
                             </div>
                           ))}
                         </div>
@@ -194,8 +365,8 @@ export function WikiView() {
               </div>
 
               <div className="space-y-3">
-                <div className="text-[11px] font-black uppercase tracking-widest text-neutral-500">
-                  ATOMIC CLAIMS ({searchRes.claims.length})
+                <div className="text-xs font-bold text-neutral-400">
+                  核心结论速览（{searchRes.claims.length}）
                 </div>
                 {searchRes.claims.map((cl) => (
                   <div key={cl.claim.claim_id} className="apple-card p-4 text-xs">
@@ -240,12 +411,61 @@ export function WikiView() {
             ))}
           </div>
 
-          <div className="apple-card max-h-[75vh] overflow-y-auto p-6 sm:p-8 lg:col-span-3">
+          <div className="apple-card subtle-scroll max-h-[75vh] overflow-y-auto p-6 sm:p-8 lg:col-span-3">
             {loadingBook ? (
               <div className="py-12 text-center text-sm text-neutral-400">正在加载专题手册...</div>
-            ) : activeBook ? (
-              <div className="markdown-body text-sm">
-                <Markdown>{activeBook.content}</Markdown>
+            ) : activeBook && parsedBook ? (
+              <div>
+                {(parsedBook.meta.category ||
+                  parsedBook.meta.date_range ||
+                  parsedBook.meta.source_article_count) && (
+                  <div className="mb-5 flex flex-wrap items-center gap-2 border-b border-white/[0.08] pb-4 text-[11px] font-semibold text-neutral-400">
+                    {parsedBook.meta.category && (
+                      <span className="rounded-full bg-[#CCFF00]/15 px-3 py-1 font-bold text-[#CCFF00]">
+                        {parsedBook.meta.category}
+                      </span>
+                    )}
+                    {parsedBook.meta.source_article_count && (
+                      <span className="rounded-full bg-white/[0.06] px-3 py-1 text-neutral-300">
+                        整合 {parsedBook.meta.source_article_count} 篇核心教学
+                      </span>
+                    )}
+                    {parsedBook.meta.date_range && (
+                      <span className="rounded-full bg-white/[0.06] px-3 py-1 tabular-nums text-neutral-400">
+                        {parsedBook.meta.date_range}
+                      </span>
+                    )}
+                    {parsedBook.meta.version && (
+                      <span className="rounded-full bg-white/[0.06] px-2.5 py-1 tabular-nums text-neutral-500">
+                        v{parsedBook.meta.version}
+                      </span>
+                    )}
+                  </div>
+                )}
+                <div className="markdown-body text-sm">
+                  <Markdown
+                    remarkPlugins={[remarkGfm]}
+                    components={{
+                      table: ({ children }) => (
+                        <div className="my-4 overflow-x-auto rounded-2xl border border-white/10">
+                          <table>{children}</table>
+                        </div>
+                      ),
+                      a: ({ href, children }) => {
+                        if (!href || !/^https?:\/\//i.test(href)) {
+                          return <span>{children}</span>;
+                        }
+                        return (
+                          <a href={href} target="_blank" rel="noopener noreferrer">
+                            {children}
+                          </a>
+                        );
+                      },
+                    }}
+                  >
+                    {parsedBook.body}
+                  </Markdown>
+                </div>
               </div>
             ) : null}
           </div>

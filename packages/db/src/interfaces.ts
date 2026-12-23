@@ -117,6 +117,7 @@ export interface TrainingRepository {
 
   saveWorkoutSession(session: WorkoutSessionRecord): void;
   getWorkoutSession(sessionId: string): WorkoutSessionRecord | null;
+  deleteWorkoutSession(userId: string, sessionId: string): boolean;
   listWorkoutSessions(userId: string, options?: { sinceDate?: string; limit?: number }): WorkoutSessionRecord[];
 
   upsertBodyMetric(metric: BodyMetricRecord): void;
@@ -124,4 +125,42 @@ export interface TrainingRepository {
 
   saveReviewReport(report: ReviewReportRecord): void;
   listReviewReports(userId: string, limit?: number): ReviewReportRecord[];
+}
+
+export interface AuthUserRecord {
+  user_id: string;
+  username: string;
+  display_name: string;
+  password_hash: string;
+  role: 'admin' | 'member';
+  created_at: string;
+  last_login_at: string | null;
+}
+
+export interface AuthSessionRecord {
+  token_hash: string;
+  user_id: string;
+  expires_at: string;
+  created_at: string;
+}
+
+export interface AuthRepository {
+  countUsers(): number;
+  listUsers(): AuthUserRecord[];
+  getUserById(userId: string): AuthUserRecord | null;
+  getUserByUsername(username: string): AuthUserRecord | null;
+  createUser(user: AuthUserRecord): void;
+  updateRole(userId: string, role: 'admin' | 'member'): void;
+  updateDisplayName(userId: string, displayName: string): void;
+  updateLastLogin(userId: string, isoTime: string): void;
+  updatePasswordHash(userId: string, passwordHash: string): void;
+  createSession(session: AuthSessionRecord): void;
+  getSessionWithUser(
+    tokenHash: string,
+    nowIso: string,
+  ): { session: AuthSessionRecord; user: AuthUserRecord } | null;
+  extendSession(tokenHash: string, newExpiresAt: string): void;
+  deleteSession(tokenHash: string): void;
+  deleteSessionsForUser(userId: string): void;
+  purgeExpiredSessions(nowIso: string): number;
 }

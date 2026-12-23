@@ -12,12 +12,12 @@ describe('Phase 1: Ingestion & Hybrid Retrieval', () => {
     const { knowledge: repo } = createSqliteRepositories(':memory:');
     try {
       const first = ingestKnowledgePack(repo, { knowledgePackDir: KNOWLEDGE_PACK_DIR });
-      expect(first.counts.sources).toBe(1);
-      expect(first.counts.videos).toBe(122);
-      expect(first.counts.chunks).toBe(852);
-      expect(first.counts.cards).toBe(219);
-      expect(first.counts.claims).toBe(474);
-      expect(first.counts.concepts).toBe(2475);
+      expect(first.counts.sources).toBe(2);
+      expect(first.counts.videos).toBe(127);
+      expect(first.counts.chunks).toBe(873);
+      expect(first.counts.cards).toBe(232);
+      expect(first.counts.claims).toBe(494);
+      expect(first.counts.concepts).toBe(2550);
 
       // Simulate an already-computed embedding on one chunk
       const sampleChunk = repo.getChunksWithoutEmbedding(1)[0]!;
@@ -29,10 +29,11 @@ describe('Phase 1: Ingestion & Hybrid Retrieval', () => {
       // Re-run ingest: row counts must stay identical AND existing embedding must be preserved
       ingestKnowledgePack(repo, { knowledgePackDir: KNOWLEDGE_PACK_DIR });
       const stats = repo.getStats();
-      expect(stats.videos).toBe(122);
-      expect(stats.chunks).toBe(852);
-      expect(stats.cards).toBe(219);
-      expect(stats.claims).toBe(474);
+      expect(stats.sources).toBe(2);
+      expect(stats.videos).toBe(127);
+      expect(stats.chunks).toBe(873);
+      expect(stats.cards).toBe(232);
+      expect(stats.claims).toBe(494);
       expect(stats.chunks_with_embedding).toBe(1);
     } finally {
       repo.close();
@@ -66,6 +67,18 @@ describe('Phase 1: Ingestion & Hybrid Retrieval', () => {
       expect(res.cards.length).toBeGreaterThan(0);
       expect(res.safetyAlerts.length).toBeGreaterThan(0);
       expect(res.chunks[0]!.citation.tag).toMatch(/^\[\d{4}-\d{2}-\d{2} \d{1,2}:\d{2}\]$/);
+
+      // Verify newly added Bilibili source is searchable with bilibili.com citation URL
+      const biliRes = await retriever.search('泽奇蹲颈前深蹲足弓深蹲模式选择', {
+        sourceIds: ['bilibili_tanchengyi'],
+      });
+      expect(biliRes.cards.length).toBeGreaterThan(0);
+      expect(
+        biliRes.cards.some((c) => c.card.source_ids.includes('bilibili_tanchengyi')),
+      ).toBe(true);
+      expect(
+        biliRes.chunks.some((c) => c.citation.video_url?.includes('bilibili.com')),
+      ).toBe(true);
     } finally {
       repo.close();
     }

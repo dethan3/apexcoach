@@ -1,20 +1,90 @@
 import { useEffect, useState } from 'react';
-import { Flame, HeartHandshake, Save, Sparkles, TrendingUp, Zap } from 'lucide-react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  CheckCircle2,
+  Flame,
+  HeartHandshake,
+  Loader2,
+  Sparkles,
+  TrendingUp,
+  Zap,
+} from 'lucide-react';
+import type { NutritionPlanRecord, TrainingPlanRecord } from '@apexcoach/shared';
 import { api } from '../api';
+import { showToast } from '../components/Toast';
 
 interface Props {
   userId: string;
+  defaultDisplayName?: string;
   onProfileReady: () => void;
 }
 
 const GOAL_CARDS = [
+  { id: 'recomp' as const, label: '增肌减脂同步', desc: '新手与体脂适中首选', icon: Zap },
   { id: 'fat_loss' as const, label: '生活化减脂', desc: '保肌掉脂 + 10天高碳日', icon: Flame },
-  { id: 'bulking' as const, label: '控脂增肌', desc: '小盈余稳步长肉不爆脂', icon: TrendingUp },
-  { id: 'recomp' as const, label: '增肌减脂', desc: '新手/体脂适中同步改善', icon: Zap },
-  { id: 'rehab' as const, label: '康复恢复', desc: '伤痛改善优先、安全渐进', icon: HeartHandshake },
+  { id: 'bulking' as const, label: '控脂增肌', desc: '小盈余稳步长肉', icon: TrendingUp },
+  { id: 'rehab' as const, label: '康复与恢复', desc: '改善关节不适、安全渐进', icon: HeartHandshake },
 ];
 
-const EQUIPMENT_PRESETS = ['健身房杠铃器械', '龙门架绳索', '可调哑铃', '弹力带', '居家徒手'];
+type TrainingSceneId = 'full_gym' | 'mini_gym' | 'home_gear' | 'bodyweight';
+
+const SCENE_PRESETS: Array<{
+  id: TrainingSceneId;
+  label: string;
+  desc: string;
+  isHome: boolean;
+  items: string[];
+}> = [
+  {
+    id: 'full_gym',
+    label: '商业健身房',
+    desc: '杠铃架、龙门架、哑铃与固定器械齐全',
+    isHome: false,
+    items: ['健身房杠铃器械', '龙门架绳索', '可调哑铃', '弹力带'],
+  },
+  {
+    id: 'mini_gym',
+    label: '简配小健身房',
+    desc: '缺龙门架或杠铃架，主要靠哑铃与卧推凳',
+    isHome: false,
+    items: ['可调哑铃', '弹力带'],
+  },
+  {
+    id: 'home_gear',
+    label: '居家有哑铃 / 弹力带',
+    desc: '不去健身房，在家用哑铃或弹力带练',
+    isHome: true,
+    items: ['可调哑铃', '弹力带', '居家徒手'],
+  },
+  {
+    id: 'bodyweight',
+    label: '居家纯徒手',
+    desc: '零器械，一张瑜伽垫随时开练',
+    isHome: true,
+    items: ['居家徒手'],
+  },
+];
+
+const FOCUS_AREA_PRESETS = ['胸', '背', '肩', '臀腿', '核心', '手臂'];
+const WEEKDAY_OPTIONS = [
+  { id: 1, short: '一', label: '周一' },
+  { id: 2, short: '二', label: '周二' },
+  { id: 3, short: '三', label: '周三' },
+  { id: 4, short: '四', label: '周四' },
+  { id: 5, short: '五', label: '周五' },
+  { id: 6, short: '六', label: '周六' },
+  { id: 7, short: '日', label: '周日' },
+];
+
+function presetWeekdaysForCount(count: number): number[] {
+  if (count <= 2) return [1, 4];
+  if (count === 3) return [1, 3, 5];
+  if (count === 4) return [1, 2, 4, 5];
+  if (count === 5) return [1, 2, 3, 5, 6];
+  return [1, 2, 3, 4, 5, 6];
+}
 const INJURY_PRESETS = [
   '卧推肩前侧痛/弹响',
   '推肩肩关节不适',
@@ -23,35 +93,101 @@ const INJURY_PRESETS = [
   '手腕支撑不适',
 ];
 
-export function ProfileView({ userId, onProfileReady }: Props) {
-  const [displayName, setDisplayName] = useState('Evan');
+const STEP_LABELS = ['目标与基础', '场地与器械', '节奏与重点', '经验与保护'];
+
+const GEN_STAGES = [
+  '正在评估身体数据、训练基础与关节保护红线...',
+  '正在按你的可用器械筛选动作并匹配同部位平替...',
+  '正在核算训练分化、组次容量与每日三餐宏量...',
+];
+
+export function ProfileView({ userId, defaultDisplayName, onProfileReady }: Props) {
+  const [step, setStep] = useState(0);
+  const [displayName, setDisplayName] = useState(defaultDisplayName ?? '');
   const [sex, setSex] = useState<'male' | 'female'>('male');
   const [age, setAge] = useState('28');
-  const [heightCm, setHeightCm] = useState('178');
-  const [weightKg, setWeightKg] = useState('78');
-  const [bodyFatPct, setBodyFatPct] = useState('18');
-  const [goal, setGoal] = useState<'fat_loss' | 'bulking' | 'recomp' | 'strength' | 'rehab'>('fat_loss');
-  const [level, setLevel] = useState<'beginner' | 'intermediate' | 'advanced'>('intermediate');
-  const [equipment, setEquipment] = useState<string[]>(['健身房杠铃器械', '龙门架绳索']);
+  const [heightCm, setHeightCm] = useState('175');
+  const [weightKg, setWeightKg] = useState('72');
+  const [goal, setGoal] = useState<'fat_loss' | 'bulking' | 'recomp' | 'strength' | 'rehab'>('recomp');
+  const [level, setLevel] = useState<'beginner' | 'intermediate' | 'advanced'>('beginner');
+  const [daysPerWeek, setDaysPerWeek] = useState<number>(3);
+  const [trainingWeekdays, setTrainingWeekdays] = useState<number[]>([1, 3, 5]);
+  const [sessionDurationMin, setSessionDurationMin] = useState<number>(45);
+  const [scenes, setScenes] = useState<TrainingSceneId[]>(['full_gym']);
+  const [primaryScene, setPrimaryScene] = useState<TrainingSceneId>('full_gym');
+  const [focusAreas, setFocusAreas] = useState<string[]>([]);
   const [injuries, setInjuries] = useState<string[]>([]);
-  const [weeklyHours, setWeeklyHours] = useState('5');
   const [saving, setSaving] = useState(false);
-  const [msg, setMsg] = useState('');
+  const [savingOnly, setSavingOnly] = useState(false);
+  const [hasExistingProfile, setHasExistingProfile] = useState(false);
+  const [committing, setCommitting] = useState(false);
+  const [genStage, setGenStage] = useState(0);
+  const [previewResult, setPreviewResult] = useState<{
+    training_plan: TrainingPlanRecord;
+    nutrition_plan: NutritionPlanRecord;
+  } | null>(null);
 
   useEffect(() => {
     api.listProfiles().then((res) => {
       const found = res.profiles.find((p) => p.user_id === userId) ?? res.profiles[0];
       if (!found) return;
+      setHasExistingProfile(true);
       setDisplayName(found.display_name);
       setSex(found.sex);
       if (found.age != null) setAge(String(found.age));
       if (found.height_cm != null) setHeightCm(String(found.height_cm));
       if (found.weight_kg != null) setWeightKg(String(found.weight_kg));
-      if (found.body_fat_pct != null) setBodyFatPct(String(found.body_fat_pct));
       setGoal(found.goal);
       setLevel(found.experience_level);
-      setEquipment(found.equipment);
       setInjuries(found.injuries);
+      const prefs = found.preferences as Record<string, unknown> | undefined;
+      const validIds: TrainingSceneId[] = ['full_gym', 'mini_gym', 'home_gear', 'bodyweight'];
+      if (Array.isArray(prefs?.training_scenes)) {
+        const parsedScenes = prefs.training_scenes.filter((x): x is TrainingSceneId =>
+          validIds.includes(x as TrainingSceneId),
+        );
+        if (parsedScenes.length > 0) {
+          setScenes(parsedScenes);
+          const prefPrimary = prefs.primary_scene as TrainingSceneId | undefined;
+          setPrimaryScene(
+            prefPrimary && parsedScenes.includes(prefPrimary) ? prefPrimary : parsedScenes[0]!,
+          );
+        }
+      } else if (
+        prefs?.training_scene === 'full_gym' ||
+        prefs?.training_scene === 'mini_gym' ||
+        prefs?.training_scene === 'home_gear' ||
+        prefs?.training_scene === 'bodyweight'
+      ) {
+        setScenes([prefs.training_scene]);
+        setPrimaryScene(prefs.training_scene);
+      } else if (found.equipment.some((x) => /健身房|杠铃|龙门架/i.test(x))) {
+        setScenes(['full_gym']);
+        setPrimaryScene('full_gym');
+      } else if (found.equipment.some((x) => /哑铃|弹力带/i.test(x))) {
+        const inferred = found.equipment.some((x) => /居家|徒手/i.test(x)) ? 'home_gear' : 'mini_gym';
+        setScenes([inferred]);
+        setPrimaryScene(inferred);
+      } else {
+        setScenes(['bodyweight']);
+        setPrimaryScene('bodyweight');
+      }
+      if (typeof prefs?.days_per_week === 'number') setDaysPerWeek(prefs.days_per_week);
+      if (Array.isArray(prefs?.training_weekdays)) {
+        const parsedWd = prefs.training_weekdays
+          .map(Number)
+          .filter((n) => Number.isInteger(n) && n >= 1 && n <= 7)
+          .sort((a, b) => a - b);
+        if (parsedWd.length > 0) setTrainingWeekdays(parsedWd);
+      } else if (typeof prefs?.days_per_week === 'number') {
+        setTrainingWeekdays(presetWeekdaysForCount(prefs.days_per_week));
+      }
+      if (typeof prefs?.session_duration_min === 'number') {
+        setSessionDurationMin(prefs.session_duration_min);
+      }
+      if (Array.isArray(prefs?.focus_areas)) {
+        setFocusAreas(prefs.focus_areas.map(String));
+      }
     });
   }, [userId]);
 
@@ -59,71 +195,373 @@ export function ProfileView({ userId, onProfileReady }: Props) {
     setter(list.includes(item) ? list.filter((x) => x !== item) : [...list, item]);
   }
 
-  async function handleSaveAndGenerate(e: React.FormEvent) {
-    e.preventDefault();
-    setSaving(true);
-    setMsg('');
+  function toggleScene(id: TrainingSceneId) {
+    if (scenes.includes(id)) {
+      if (scenes.length <= 1) {
+        showToast('请至少保留 1 个训练场地', 'info');
+        return;
+      }
+      const next = scenes.filter((s) => s !== id);
+      setScenes(next);
+      if (primaryScene === id) {
+        setPrimaryScene(next[0]!);
+      }
+    } else {
+      const next = [...scenes, id];
+      setScenes(next);
+      if (!next.includes(primaryScene)) {
+        setPrimaryScene(next[0]!);
+      }
+    }
+  }
+
+  function toggleWeekday(wd: number) {
+    if (trainingWeekdays.includes(wd)) {
+      if (trainingWeekdays.length <= 1) {
+        showToast('每周至少保留 1 个训练日', 'info');
+        return;
+      }
+      const next = trainingWeekdays.filter((d) => d !== wd);
+      setTrainingWeekdays(next);
+      setDaysPerWeek(next.length);
+    } else {
+      const next = [...trainingWeekdays, wd].sort((a, b) => a - b);
+      setTrainingWeekdays(next);
+      setDaysPerWeek(next.length);
+    }
+  }
+
+  function buildDraftProfile() {
+    const activePrimary =
+      SCENE_PRESETS.find((s) => s.id === primaryScene) ??
+      SCENE_PRESETS.find((s) => s.id === scenes[0]) ??
+      SCENE_PRESETS[0]!;
+    return {
+      user_id: userId,
+      display_name: displayName.trim() || '学员',
+      sex,
+      age: age ? Number(age) : null,
+      height_cm: heightCm ? Number(heightCm) : null,
+      weight_kg: weightKg ? Number(weightKg) : null,
+      body_fat_pct: null,
+      goal,
+      experience_level: level,
+      equipment: activePrimary.items,
+      injuries,
+      preferences: {
+        training_scene: activePrimary.id,
+        training_scenes: scenes,
+        primary_scene: activePrimary.id,
+        days_per_week: trainingWeekdays.length,
+        training_weekdays: trainingWeekdays,
+        session_duration_min: sessionDurationMin,
+        focus_areas: focusAreas,
+      },
+    };
+  }
+
+  function validateBasicStep(): boolean {
+    if (!displayName.trim()) {
+      showToast('请先填写怎么称呼你', 'error');
+      return false;
+    }
+    const w = Number(weightKg);
+    if (!weightKg || !Number.isFinite(w) || w < 30 || w > 250) {
+      showToast('请填写合理的体重（30–250 kg）', 'error');
+      return false;
+    }
+    if (heightCm) {
+      const h = Number(heightCm);
+      if (!Number.isFinite(h) || h < 100 || h > 240) {
+        showToast('请填写合理的身高（100–240 cm）', 'error');
+        return false;
+      }
+    }
+    if (age) {
+      const a = Number(age);
+      if (!Number.isFinite(a) || a < 12 || a > 100) {
+        showToast('请填写合理的年龄（12–100 岁）', 'error');
+        return false;
+      }
+    }
+    return true;
+  }
+
+  function goToStep(target: number) {
+    if (target > 0 && step === 0 && !validateBasicStep()) return;
+    setStep(Math.max(0, Math.min(STEP_LABELS.length - 1, target)));
+  }
+
+  async function handleSaveProfileOnly() {
+    if (!validateBasicStep()) {
+      setStep(0);
+      return;
+    }
+    setSavingOnly(true);
     try {
-      await api.saveProfile({
-        user_id: userId,
-        display_name: displayName.trim() || '学员',
-        sex,
-        age: age ? Number(age) : null,
-        height_cm: heightCm ? Number(heightCm) : null,
-        weight_kg: weightKg ? Number(weightKg) : null,
-        body_fat_pct: bodyFatPct ? Number(bodyFatPct) : null,
-        goal,
-        experience_level: level,
-        equipment,
-        injuries,
-      });
-      await api.generatePlans(userId, {
-        weekly_training_hours: Number(weeklyHours) || 5,
-      });
-      setMsg('档案已保存，并已生成新版训练课表（含安全护栏与视频演示）与确定性饮食方案！');
-      onProfileReady();
+      await api.saveProfile(buildDraftProfile());
+      setHasExistingProfile(true);
+      showToast('训练档案已更新（当前课表保持不变）', 'success');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '保存失败，请重试', 'error');
     } finally {
+      setSavingOnly(false);
+    }
+  }
+
+  async function handleSaveAndGenerate(e?: React.FormEvent) {
+    e?.preventDefault();
+    if (!validateBasicStep()) {
+      setStep(0);
+      return;
+    }
+    if (step < STEP_LABELS.length - 1) {
+      setStep((s) => Math.min(STEP_LABELS.length - 1, s + 1));
+      return;
+    }
+    setSaving(true);
+    setGenStage(0);
+    setPreviewResult(null);
+    const stageTimer1 = setTimeout(() => setGenStage(1), 420);
+    const stageTimer2 = setTimeout(() => setGenStage(2), 900);
+    try {
+      const computedHours = Math.max(
+        2,
+        Math.round(((daysPerWeek * sessionDurationMin) / 60) * 10) / 10,
+      );
+      const activePrimary =
+        SCENE_PRESETS.find((s) => s.id === primaryScene) ??
+        SCENE_PRESETS.find((s) => s.id === scenes[0]) ??
+        SCENE_PRESETS[0]!;
+      const isHome = activePrimary.isHome;
+
+      const [generated] = await Promise.all([
+        api.previewPlans(userId, {
+          profile: buildDraftProfile(),
+          days_per_week: trainingWeekdays.length,
+          training_weekdays: trainingWeekdays,
+          session_duration_min: sessionDurationMin,
+          weekly_training_hours: computedHours,
+          is_home_workout: isHome,
+          focus_areas: focusAreas,
+        }),
+        new Promise((r) => setTimeout(r, 1250)),
+      ]);
+      setPreviewResult(generated);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '生成失败，请稍后重试', 'error');
+    } finally {
+      clearTimeout(stageTimer1);
+      clearTimeout(stageTimer2);
       setSaving(false);
     }
   }
 
-  return (
-    <form onSubmit={handleSaveAndGenerate} className="apple-card mx-auto max-w-3xl space-y-6 p-6 sm:p-8">
-      <div className="border-b border-white/[0.08] pb-5">
-        <div className="text-[10px] font-black uppercase tracking-[0.2em] text-[#CCFF00]">
-          ATHLETE PROFILE
-        </div>
-        <h2 className="mt-1 text-2xl font-black tracking-tight text-white">私教初评与学员档案</h2>
-        <p className="mt-1 text-xs text-neutral-400">
-          周期分化、伤病防伤护栏与确定性营养公式均以本档案为唯一基准
-        </p>
-      </div>
+  async function handleConfirmCommit() {
+    if (!previewResult) return;
+    setCommitting(true);
+    try {
+      await api.commitPlans(userId, {
+        profile: buildDraftProfile(),
+        training_plan: previewResult.training_plan,
+        nutrition_plan: previewResult.nutrition_plan,
+      });
+      showToast('专属训练与饮食方案已启用', 'success');
+      onProfileReady();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '保存失败，请重试', 'error');
+    } finally {
+      setCommitting(false);
+    }
+  }
 
-      <div>
-        <div className="mb-2.5 text-[11px] font-black uppercase tracking-widest text-neutral-400">
-          CORE GOAL · 训练目标
+  // Generating progress view
+  if (saving) {
+    return (
+      <div className="apple-card mx-auto max-w-xl space-y-6 p-7 sm:p-9">
+        <div className="flex items-center gap-3">
+          <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#CCFF00]/15 text-[#CCFF00]">
+            <Loader2 className="h-5 w-5 animate-spin" />
+          </div>
+          <div>
+            <h2 className="text-lg font-black text-white">私教正在为你定制方案</h2>
+            <p className="text-xs text-neutral-400">正在按你的身体条件、器械和伤病做个性化适配</p>
+          </div>
         </div>
-        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-          {GOAL_CARDS.map((gc) => {
-            const Icon = gc.icon;
-            const active = goal === gc.id;
+
+        <div className="space-y-3">
+          {GEN_STAGES.map((label, idx) => {
+            const done = idx < genStage;
+            const active = idx === genStage;
             return (
-              <button
-                type="button"
-                key={gc.id}
-                onClick={() => setGoal(gc.id)}
-                className={`rounded-2xl p-3.5 text-left transition active:scale-95 ${
-                  active
-                    ? 'bg-[#CCFF00] text-black'
-                    : 'bg-black/50 text-neutral-400 hover:bg-white/10'
+              <div
+                key={label}
+                className={`flex items-center gap-3 rounded-2xl border px-4 py-3 text-xs transition ${
+                  done
+                    ? 'border-[#CCFF00]/30 bg-[#CCFF00]/[0.06] text-white'
+                    : active
+                      ? 'border-white/15 bg-white/[0.04] text-white'
+                      : 'border-white/[0.06] text-neutral-500'
                 }`}
               >
-                <Icon className={`mb-2 h-4 w-4 ${active ? 'text-black' : 'text-neutral-500'}`} />
-                <div className={`text-xs font-extrabold ${active ? 'text-black' : 'text-white'}`}>
-                  {gc.label}
+                {done ? (
+                  <CheckCircle2 className="h-4 w-4 shrink-0 text-[#CCFF00]" />
+                ) : active ? (
+                  <Loader2 className="h-4 w-4 shrink-0 animate-spin text-[#CCFF00]" />
+                ) : (
+                  <span className="h-2 w-2 shrink-0 rounded-full bg-white/20" />
+                )}
+                <span className="font-semibold">{label}</span>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    );
+  }
+
+  // Generated Plan Preview & Confirmation View
+  if (previewResult) {
+    const tp = previewResult.training_plan;
+    const np = previewResult.nutrition_plan;
+    const summary = tp.payload.assessment_summary;
+    return (
+      <div className="apple-card mx-auto max-w-2xl space-y-5 p-6 sm:p-8">
+        <div>
+          <div className="inline-flex items-center gap-1.5 rounded-full bg-[#CCFF00]/15 px-3 py-1 text-[11px] font-bold text-[#CCFF00]">
+            <CheckCircle2 className="h-3.5 w-3.5" />
+            <span>初评方案已生成 · 请预览确认</span>
+          </div>
+          <h2 className="mt-2.5 text-2xl font-black tracking-tight text-white">
+            {tp.payload.split_type}
+          </h2>
+          <p className="mt-1 text-xs text-neutral-400">{tp.payload.weekly_frequency}</p>
+        </div>
+
+        {summary?.coach_note && (
+          <div className="rounded-2xl border border-white/[0.08] bg-white/[0.03] p-4 text-xs leading-relaxed text-neutral-200">
+            <div className="mb-1 font-bold text-[#CCFF00]">
+              {summary.ai_generated ? 'AI 私教初评点评' : '私教初评点评'}
+            </div>
+            {summary.coach_note}
+          </div>
+        )}
+
+        <div className="grid gap-3 text-xs sm:grid-cols-3">
+          <div className="rounded-2xl border border-white/[0.08] bg-white/[0.03] p-3.5">
+            <div className="text-[11px] text-neutral-400">练前热身</div>
+            <div className="mt-1 font-bold text-white">
+              {summary?.warmup_duration_min ?? '8–10 分钟'}
+            </div>
+          </div>
+          <div className="rounded-2xl border border-white/[0.08] bg-white/[0.03] p-3.5">
+            <div className="text-[11px] text-neutral-400">单次预计时长</div>
+            <div className="mt-1 font-bold text-white tabular-nums">
+              约 {summary?.session_duration_min ?? sessionDurationMin} 分钟
+            </div>
+          </div>
+          <div className="rounded-2xl border border-white/[0.08] bg-white/[0.03] p-3.5">
+            <div className="text-[11px] text-neutral-400">训练日饮食目标</div>
+            <div className="mt-1 font-bold text-white tabular-nums">
+              {np.payload.training_day.calories_kcal} kcal（碳 {np.payload.training_day.carbs_g}g /
+              蛋 {np.payload.training_day.protein_g}g）
+            </div>
+          </div>
+        </div>
+
+        {summary?.equipment_adaptations && summary.equipment_adaptations.length > 0 && (
+          <div className="space-y-1 rounded-2xl border border-[#CCFF00]/25 bg-[#CCFF00]/[0.06] p-4 text-xs text-neutral-200">
+            <div className="font-bold text-[#CCFF00]">已按你的可用器械自动平替：</div>
+            {summary.equipment_adaptations.map((ad, idx) => (
+              <div key={idx}>• {ad}</div>
+            ))}
+          </div>
+        )}
+
+        <div className="space-y-2">
+          <div className="text-xs font-bold text-neutral-300">
+            课表结构（共 {tp.payload.days.length} 个循环日 · 按顺序轮转，每周 {daysPerWeek} 练）
+          </div>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {tp.payload.days.map((d) => (
+              <div
+                key={d.day_index}
+                className="rounded-2xl border border-white/[0.08] bg-white/[0.02] p-3.5 text-xs"
+              >
+                <div className="font-bold text-white">{d.day_label}</div>
+                <div className="mt-1 text-[11px] text-neutral-400">
+                  {d.exercises.map((e) => e.name.split('（')[0]).join(' · ')}
                 </div>
-                <div className={`mt-0.5 text-[11px] ${active ? 'text-black/70' : 'text-neutral-500'}`}>
-                  {gc.desc}
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.08] pt-4">
+          <button
+            type="button"
+            onClick={() => setPreviewResult(null)}
+            className="inline-flex items-center gap-1.5 rounded-full border border-white/15 px-5 py-2.5 text-xs font-bold text-white transition hover:bg-white/10"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            <span>返回微调档案</span>
+          </button>
+          <button
+            type="button"
+            disabled={committing}
+            onClick={handleConfirmCommit}
+            className="volt-btn inline-flex items-center gap-2 rounded-full px-7 py-3 text-sm font-black disabled:opacity-50"
+          >
+            {committing ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <Check className="h-4 w-4 stroke-[3]" />
+            )}
+            <span>{committing ? '正在保存并启用...' : '确认并启用这套方案'}</span>
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <form
+      onSubmit={handleSaveAndGenerate}
+      className="apple-card mx-auto max-w-2xl space-y-6 p-6 sm:p-8"
+    >
+      {/* Header + 4-Step Progress Bar */}
+      <div>
+        <div className="flex items-center justify-between">
+          <h2 className="text-xl font-black tracking-tight text-white sm:text-2xl">
+            私教初评与档案
+          </h2>
+          <span className="text-xs font-bold text-neutral-400 tabular-nums">
+            第 {step + 1} / {STEP_LABELS.length} 步
+          </span>
+        </div>
+
+        <div className="mt-4 grid grid-cols-4 gap-2">
+          {STEP_LABELS.map((label, idx) => {
+            const active = idx === step;
+            const done = idx < step;
+            return (
+              <button
+                key={label}
+                type="button"
+                onClick={() => goToStep(idx)}
+                className="text-left"
+              >
+                <div
+                  className={`h-1.5 w-full rounded-full transition ${
+                    active || done ? 'bg-[#CCFF00]' : 'bg-white/10'
+                  }`}
+                />
+                <div
+                  className={`mt-1.5 truncate text-[11px] font-semibold ${
+                    active ? 'text-white' : 'text-neutral-500'
+                  }`}
+                >
+                  {label}
                 </div>
               </button>
             );
@@ -131,129 +569,437 @@ export function ProfileView({ userId, onProfileReady }: Props) {
         </div>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-3">
-        <div>
-          <label className="text-xs font-semibold text-neutral-400">称呼</label>
-          <input
-            value={displayName}
-            onChange={(e) => setDisplayName(e.target.value)}
-            required
-            className="mt-1.5 h-11 w-full rounded-2xl bg-[#2C2C2E] px-4 text-sm font-semibold text-white outline-none focus:ring-2 focus:ring-[#CCFF00]"
-          />
-        </div>
-        <div>
-          <label className="text-xs font-semibold text-neutral-400">性别</label>
-          <select
-            value={sex}
-            onChange={(e) => setSex(e.target.value as 'male' | 'female')}
-            className="mt-1.5 h-11 w-full rounded-2xl bg-[#2C2C2E] px-4 text-sm font-semibold text-white outline-none focus:ring-2 focus:ring-[#CCFF00]"
-          >
-            <option value="male">男</option>
-            <option value="female">女</option>
-          </select>
-        </div>
-        <div>
-          <label className="text-xs font-semibold text-neutral-400">当前体重 (kg)</label>
-          <input
-            type="number"
-            step="0.1"
-            value={weightKg}
-            onChange={(e) => setWeightKg(e.target.value)}
-            required
-            className="mt-1.5 h-11 w-full rounded-2xl bg-[#2C2C2E] px-4 text-sm font-bold text-white tabular-nums outline-none focus:ring-2 focus:ring-[#CCFF00]"
-          />
-        </div>
-        <div>
-          <label className="text-xs font-semibold text-neutral-400">身高 (cm)</label>
-          <input
-            type="number"
-            value={heightCm}
-            onChange={(e) => setHeightCm(e.target.value)}
-            className="mt-1.5 h-11 w-full rounded-2xl bg-[#2C2C2E] px-4 text-sm font-bold text-white tabular-nums outline-none focus:ring-2 focus:ring-[#CCFF00]"
-          />
-        </div>
-        <div>
-          <label className="text-xs font-semibold text-neutral-400">训练水平</label>
-          <select
-            value={level}
-            onChange={(e) => setLevel(e.target.value as typeof level)}
-            className="mt-1.5 h-11 w-full rounded-2xl bg-[#2C2C2E] px-4 text-sm font-semibold text-white outline-none focus:ring-2 focus:ring-[#CCFF00]"
-          >
-            <option value="beginner">新手（0–6个月）</option>
-            <option value="intermediate">进阶（半年–2年）</option>
-            <option value="advanced">中高阶（2年以上）</option>
-          </select>
-        </div>
-        <div>
-          <label className="text-xs font-semibold text-neutral-400">每周训练时长 (小时)</label>
-          <input
-            type="number"
-            step="0.5"
-            value={weeklyHours}
-            onChange={(e) => setWeeklyHours(e.target.value)}
-            className="mt-1.5 h-11 w-full rounded-2xl bg-[#2C2C2E] px-4 text-sm font-bold text-white tabular-nums outline-none focus:ring-2 focus:ring-[#CCFF00]"
-          />
-        </div>
-      </div>
+      {/* Step 1: Goal & Basic Body Info */}
+      {step === 0 && (
+        <div className="space-y-5">
+          <div>
+            <div className="mb-2.5 text-xs font-bold text-neutral-300">你最想达成的目标</div>
+            <div className="grid grid-cols-2 gap-2.5">
+              {GOAL_CARDS.map((gc) => {
+                const Icon = gc.icon;
+                const active = goal === gc.id;
+                return (
+                  <button
+                    type="button"
+                    key={gc.id}
+                    onClick={() => setGoal(gc.id)}
+                    className={`rounded-2xl border p-4 text-left transition active:scale-[0.98] ${
+                      active
+                        ? 'border-[#CCFF00] bg-[#CCFF00] text-black'
+                        : 'border-white/10 bg-white/[0.03] text-neutral-300 hover:bg-white/[0.07]'
+                    }`}
+                  >
+                    <Icon className={`mb-2 h-4 w-4 ${active ? 'text-black' : 'text-neutral-400'}`} />
+                    <div className={`text-sm font-extrabold ${active ? 'text-black' : 'text-white'}`}>
+                      {gc.label}
+                    </div>
+                    <div
+                      className={`mt-0.5 text-[11px] ${active ? 'text-black/70' : 'text-neutral-500'}`}
+                    >
+                      {gc.desc}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
 
-      <div>
-        <div className="mb-2.5 text-[11px] font-black uppercase tracking-widest text-neutral-400">
-          EQUIPMENT · 可用器械
-        </div>
-        <div className="flex flex-wrap gap-2">
-          {EQUIPMENT_PRESETS.map((item) => (
-            <button
-              type="button"
-              key={item}
-              onClick={() => toggleItem(equipment, item, setEquipment)}
-              className={`rounded-full px-4 py-2 text-xs font-bold transition active:scale-95 ${
-                equipment.includes(item)
-                  ? 'bg-white text-black'
-                  : 'bg-black/50 text-neutral-400 hover:text-white'
-              }`}
-            >
-              {item}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <div>
-        <div className="mb-2.5 text-[11px] font-black uppercase tracking-widest text-[#FA114F]">
-          INJURY GUARDRAILS · 安全红线与伤病史
-        </div>
-        <div className="flex flex-wrap gap-2">
-          {INJURY_PRESETS.map((item) => (
-            <button
-              type="button"
-              key={item}
-              onClick={() => toggleItem(injuries, item, setInjuries)}
-              className={`rounded-full px-4 py-2 text-xs font-bold transition active:scale-95 ${
-                injuries.includes(item)
-                  ? 'bg-[#FA114F] text-white'
-                  : 'bg-black/50 text-neutral-400 hover:text-white'
-              }`}
-            >
-              {item}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {msg && (
-        <div className="rounded-2xl bg-[#CCFF00]/15 p-3.5 text-xs font-bold text-[#CCFF00]">
-          {msg}
+          <div className="grid gap-3.5 sm:grid-cols-2">
+            <div>
+              <label className="text-xs font-semibold text-neutral-400">怎么称呼你</label>
+              <input
+                value={displayName}
+                onChange={(e) => setDisplayName(e.target.value)}
+                placeholder="例如：小陈"
+                required
+                className="mt-1.5 h-11 w-full rounded-2xl border border-white/10 bg-white/[0.04] px-4 text-sm font-semibold text-white outline-none focus:border-[#CCFF00]"
+              />
+            </div>
+            <div>
+              <label className="text-xs font-semibold text-neutral-400">性别</label>
+              <select
+                value={sex}
+                onChange={(e) => setSex(e.target.value as 'male' | 'female')}
+                className="mt-1.5 h-11 w-full rounded-2xl border border-white/10 bg-white/[0.04] px-4 text-sm font-semibold text-white outline-none focus:border-[#CCFF00]"
+              >
+                <option value="male">男</option>
+                <option value="female">女</option>
+              </select>
+            </div>
+            <div>
+              <label className="text-xs font-semibold text-neutral-400">身高 (cm)</label>
+              <input
+                type="number"
+                value={heightCm}
+                onChange={(e) => setHeightCm(e.target.value)}
+                className="mt-1.5 h-11 w-full rounded-2xl border border-white/10 bg-white/[0.04] px-4 text-sm font-bold text-white tabular-nums outline-none focus:border-[#CCFF00]"
+              />
+            </div>
+            <div>
+              <label className="text-xs font-semibold text-neutral-400">当前体重 (kg)</label>
+              <input
+                type="number"
+                step="0.1"
+                value={weightKg}
+                onChange={(e) => setWeightKg(e.target.value)}
+                required
+                className="mt-1.5 h-11 w-full rounded-2xl border border-white/10 bg-white/[0.04] px-4 text-sm font-bold text-white tabular-nums outline-none focus:border-[#CCFF00]"
+              />
+            </div>
+            <div>
+              <label className="text-xs font-semibold text-neutral-400">年龄（选填）</label>
+              <input
+                type="number"
+                value={age}
+                onChange={(e) => setAge(e.target.value)}
+                placeholder="例如：28"
+                className="mt-1.5 h-11 w-full rounded-2xl border border-white/10 bg-white/[0.04] px-4 text-sm font-bold text-white tabular-nums outline-none focus:border-[#CCFF00]"
+              />
+            </div>
+          </div>
         </div>
       )}
 
-      <button
-        type="submit"
-        disabled={saving}
-        className="volt-btn flex w-full items-center justify-center gap-2 rounded-full py-4 text-sm shadow-2xl shadow-[#CCFF00]/20 transition active:scale-[0.98] disabled:opacity-50"
-      >
-        {saving ? <Sparkles className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-        <span>{saving ? '正在保存并生成规划...' : '保存档案并一键生成训练 + 饮食规划'}</span>
-      </button>
+      {/* Step 2: Training Scene (Multi-select + Primary Preference) */}
+      {step === 1 && (
+        <div className="space-y-5">
+          <div>
+            <div className="mb-2.5 flex items-center justify-between">
+              <span className="text-xs font-bold text-neutral-300">平时都在哪些地方练？（可多选）</span>
+              <span className="text-[11px] text-neutral-500">已选 {scenes.length} 项</span>
+            </div>
+            <div className="grid gap-2.5 sm:grid-cols-2">
+              {SCENE_PRESETS.map((sc) => {
+                const isSelected = scenes.includes(sc.id);
+                return (
+                  <button
+                    key={sc.id}
+                    type="button"
+                    onClick={() => toggleScene(sc.id)}
+                    className={`rounded-2xl border p-4 text-left transition active:scale-[0.98] ${
+                      isSelected
+                        ? 'border-[#CCFF00] bg-[#CCFF00]/12'
+                        : 'border-white/10 bg-white/[0.03] hover:bg-white/[0.06]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-sm font-bold text-white">{sc.label}</span>
+                      {isSelected && <Check className="h-4 w-4 text-[#CCFF00]" />}
+                    </div>
+                    <p className="mt-1 text-[11px] text-neutral-400">{sc.desc}</p>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {scenes.length > 1 && (
+            <div className="rounded-2xl border border-white/[0.08] bg-white/[0.02] p-4">
+              <div className="mb-2.5 text-xs font-bold text-neutral-200">
+                更偏向以哪边为主？（主课表按它来排，另一边作为随时可切平替）
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {scenes.map((sid) => {
+                  const info = SCENE_PRESETS.find((s) => s.id === sid);
+                  if (!info) return null;
+                  const active = primaryScene === sid;
+                  return (
+                    <button
+                      key={sid}
+                      type="button"
+                      onClick={() => setPrimaryScene(sid)}
+                      className={`rounded-full px-4 py-2 text-xs font-bold transition ${
+                        active
+                          ? 'bg-[#CCFF00] text-black'
+                          : 'border border-white/10 bg-white/[0.03] text-neutral-300 hover:text-white'
+                      }`}
+                    >
+                      {info.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Step 3: Schedule & Focus Areas */}
+      {step === 2 && (
+        <div className="space-y-5">
+          <div>
+            <div className="mb-2.5 text-xs font-bold text-neutral-300">
+              每周能稳定练几天？（决定分化方式）
+            </div>
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+              {[
+                { d: 2, label: '每周 2 练', hint: '上下肢二分化' },
+                { d: 3, label: '每周 3 练', hint: '上下肢循环' },
+                { d: 4, label: '每周 4 练', hint: '科学三分化' },
+                { d: 5, label: '每周 5 练', hint: '高频三分化' },
+              ].map((opt) => {
+                const active = daysPerWeek === opt.d;
+                return (
+                  <button
+                    key={opt.d}
+                    type="button"
+                    onClick={() => {
+                      setDaysPerWeek(opt.d);
+                      setTrainingWeekdays(presetWeekdaysForCount(opt.d));
+                    }}
+                    className={`rounded-2xl border p-3.5 text-left transition ${
+                      active
+                        ? 'border-[#CCFF00] bg-[#CCFF00] text-black'
+                        : 'border-white/10 bg-white/[0.03] text-neutral-300 hover:bg-white/[0.07]'
+                    }`}
+                  >
+                    <div className={`text-sm font-extrabold ${active ? 'text-black' : 'text-white'}`}>
+                      {opt.label}
+                    </div>
+                    <div
+                      className={`mt-0.5 text-[11px] ${active ? 'text-black/70' : 'text-neutral-500'}`}
+                    >
+                      {opt.hint}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="mt-3 rounded-2xl border border-white/[0.08] bg-white/[0.02] p-3.5">
+              <div className="mb-2 flex items-center justify-between text-[11px]">
+                <span className="font-bold text-neutral-300">
+                  每周哪几天练？（未勾选为休息恢复日，可自由调整）
+                </span>
+                <span className="text-neutral-500 tabular-nums">
+                  练 {trainingWeekdays.length} 休 {7 - trainingWeekdays.length}
+                </span>
+              </div>
+              <div className="grid grid-cols-7 gap-1.5">
+                {WEEKDAY_OPTIONS.map((wd) => {
+                  const active = trainingWeekdays.includes(wd.id);
+                  return (
+                    <button
+                      key={wd.id}
+                      type="button"
+                      onClick={() => toggleWeekday(wd.id)}
+                      className={`flex flex-col items-center rounded-xl py-2 text-xs font-bold transition ${
+                        active
+                          ? 'bg-[#CCFF00] text-black'
+                          : 'border border-white/10 bg-white/[0.03] text-neutral-400 hover:text-white'
+                      }`}
+                    >
+                      <span>{wd.short}</span>
+                      <span
+                        className={`mt-0.5 text-[9px] font-semibold ${
+                          active ? 'text-black/70' : 'text-neutral-500'
+                        }`}
+                      >
+                        {active ? '练' : '休'}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <div className="mb-2 text-xs font-bold text-neutral-300">每次训练可用时长</div>
+            <div className="grid grid-cols-3 gap-2.5">
+              {[
+                { m: 40, label: '30–45 分钟', hint: '精简高效' },
+                { m: 55, label: '45–60 分钟', hint: '标准推荐' },
+                { m: 75, label: '60–90 分钟', hint: '充足容量' },
+              ].map((opt) => {
+                const active = sessionDurationMin === opt.m;
+                return (
+                  <button
+                    key={opt.m}
+                    type="button"
+                    onClick={() => setSessionDurationMin(opt.m)}
+                    className={`rounded-2xl border p-3 text-left transition ${
+                      active
+                        ? 'border-[#CCFF00] bg-[#CCFF00]/15 text-white'
+                        : 'border-white/10 bg-white/[0.03] text-neutral-400 hover:text-white'
+                    }`}
+                  >
+                    <div className="text-xs font-bold">{opt.label}</div>
+                    <div className="mt-0.5 text-[10px] text-neutral-500">{opt.hint}</div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div>
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <span className="text-xs font-bold text-neutral-300">
+                想重点强化的部位（选填，不选则全身均衡安排）
+              </span>
+              <span className="shrink-0 text-[11px] text-neutral-500">
+                {focusAreas.length}/3
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {FOCUS_AREA_PRESETS.map((area) => {
+                const active = focusAreas.includes(area);
+                return (
+                  <button
+                    key={area}
+                    type="button"
+                    onClick={() => {
+                      if (active) {
+                        setFocusAreas(focusAreas.filter((a) => a !== area));
+                      } else if (focusAreas.length < 3) {
+                        setFocusAreas([...focusAreas, area]);
+                      } else {
+                        showToast('一次最多聚焦 3 个部位，避免单次训练过长影响恢复', 'info');
+                      }
+                    }}
+                    className={`rounded-full px-4 py-2 text-xs font-bold transition ${
+                      active
+                        ? 'bg-[#CCFF00] text-black'
+                        : 'border border-white/10 bg-white/[0.03] text-neutral-400 hover:text-white'
+                    }`}
+                  >
+                    {area}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Step 4: Experience & Injury Guardrails */}
+      {step === 3 && (
+        <div className="space-y-5">
+          <div>
+            <div className="mb-2.5 text-xs font-bold text-neutral-300">你目前的训练基础</div>
+            <div className="grid gap-2.5 sm:grid-cols-3">
+              {[
+                { id: 'beginner' as const, label: '新手入门', desc: '0–6个月，先学发力与安全模式' },
+                { id: 'intermediate' as const, label: '有一定基础', desc: '半年–2年，能稳定做复合动作' },
+                { id: 'advanced' as const, label: '中高阶训练者', desc: '2年以上，追求细节与周期递进' },
+              ].map((opt) => {
+                const active = level === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setLevel(opt.id)}
+                    className={`rounded-2xl border p-4 text-left transition ${
+                      active
+                        ? 'border-[#CCFF00] bg-[#CCFF00]/15'
+                        : 'border-white/10 bg-white/[0.03] hover:bg-white/[0.06]'
+                    }`}
+                  >
+                    <div className="text-sm font-bold text-white">{opt.label}</div>
+                    <div className="mt-1 text-[11px] text-neutral-400">{opt.desc}</div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div>
+            <div className="mb-2.5 text-xs font-bold text-[#FA114F]">
+              有没有以下关节不适或旧伤？（选填，会自动开启针对性热身与动作保护）
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {INJURY_PRESETS.map((item) => (
+                <button
+                  type="button"
+                  key={item}
+                  onClick={() => toggleItem(injuries, item, setInjuries)}
+                  className={`rounded-full px-4 py-2 text-xs font-bold transition ${
+                    injuries.includes(item)
+                      ? 'bg-[#FA114F] text-white'
+                      : 'border border-white/10 bg-white/[0.03] text-neutral-400 hover:text-white'
+                  }`}
+                >
+                  {item}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Navigation Footer */}
+      <div className="flex items-center justify-between border-t border-white/[0.08] pt-5">
+        {step > 0 ? (
+          <button
+            type="button"
+            onClick={() => setStep((s) => s - 1)}
+            className="inline-flex items-center gap-1.5 rounded-full border border-white/15 px-5 py-2.5 text-xs font-bold text-white transition hover:bg-white/10"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            <span>上一步</span>
+          </button>
+        ) : (
+          <div />
+        )}
+
+        {step < STEP_LABELS.length - 1 ? (
+          <div className="flex items-center gap-2">
+            {hasExistingProfile && (
+              <button
+                key="save-only-mid-btn"
+                type="button"
+                disabled={savingOnly}
+                onClick={handleSaveProfileOnly}
+                className="rounded-full border border-white/15 px-4 py-2.5 text-xs font-bold text-neutral-200 transition hover:bg-white/10 disabled:opacity-50"
+              >
+                {savingOnly ? '保存中...' : '仅保存档案'}
+              </button>
+            )}
+            <button
+              key="next-step-btn"
+              type="button"
+              onClick={(e) => {
+                e.preventDefault();
+                goToStep(step + 1);
+              }}
+              className="volt-btn inline-flex items-center gap-1.5 rounded-full px-6 py-2.5 text-xs font-black"
+            >
+              <span>下一步</span>
+              <ArrowRight className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {hasExistingProfile && (
+              <button
+                key="save-only-end-btn"
+                type="button"
+                disabled={savingOnly}
+                onClick={handleSaveProfileOnly}
+                className="rounded-full border border-white/15 px-5 py-3 text-xs font-bold text-neutral-200 transition hover:bg-white/10 disabled:opacity-50"
+              >
+                {savingOnly ? '保存中...' : '仅保存档案'}
+              </button>
+            )}
+            <button
+              key="submit-profile-btn"
+              type="button"
+              disabled={saving}
+              onClick={() => handleSaveAndGenerate()}
+              className="volt-btn inline-flex items-center gap-2 rounded-full px-7 py-3 text-sm font-black disabled:opacity-50"
+            >
+              <Sparkles className={`h-4 w-4 ${saving ? 'animate-spin' : ''}`} />
+              <span>
+                {saving
+                  ? '正在生成方案...'
+                  : hasExistingProfile
+                    ? '重新试算并预览新方案'
+                    : '生成并预览我的方案'}
+              </span>
+            </button>
+          </div>
+        )}
+      </div>
     </form>
   );
 }

@@ -59,7 +59,7 @@ export function TrendChart({ title, unit, points, color = '#CCFF00' }: Props) {
           </span>
           <span
             className={`text-xs font-bold ${
-              diff > 0 ? 'text-[#CCFF00]' : diff < 0 ? 'text-[#00E5FF]' : 'text-neutral-400'
+              diff > 0 ? 'text-[#CCFF00]' : diff < 0 ? 'text-emerald-400' : 'text-neutral-400'
             }`}
           >
             {diff > 0 ? `+${diff}` : diff} {unit}
