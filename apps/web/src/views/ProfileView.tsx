@@ -112,6 +112,7 @@ export function ProfileView({ userId, defaultDisplayName, onProfileReady }: Prop
   const [level, setLevel] = useState<'beginner' | 'intermediate' | 'advanced'>('beginner');
   const [daysPerWeek, setDaysPerWeek] = useState<number>(3);
   const [trainingWeekdays, setTrainingWeekdays] = useState<number[]>([1, 3, 5]);
+  const [splitPreference, setSplitPreference] = useState<'upper_lower' | 'ppl'>('ppl');
   const [sessionDurationMin, setSessionDurationMin] = useState<number>(45);
   const [scenes, setScenes] = useState<TrainingSceneId[]>(['full_gym']);
   const [primaryScene, setPrimaryScene] = useState<TrainingSceneId>('full_gym');
@@ -119,7 +120,9 @@ export function ProfileView({ userId, defaultDisplayName, onProfileReady }: Prop
   const [injuries, setInjuries] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const [savingOnly, setSavingOnly] = useState(false);
+  const [loadingProfile, setLoadingProfile] = useState(true);
   const [hasExistingProfile, setHasExistingProfile] = useState(false);
+  const [editingWizard, setEditingWizard] = useState(false);
   const [committing, setCommitting] = useState(false);
   const [genStage, setGenStage] = useState(0);
   const [previewResult, setPreviewResult] = useState<{
@@ -128,67 +131,83 @@ export function ProfileView({ userId, defaultDisplayName, onProfileReady }: Prop
   } | null>(null);
 
   useEffect(() => {
-    api.listProfiles().then((res) => {
-      const found = res.profiles.find((p) => p.user_id === userId) ?? res.profiles[0];
-      if (!found) return;
-      setHasExistingProfile(true);
-      setDisplayName(found.display_name);
-      setSex(found.sex);
-      if (found.age != null) setAge(String(found.age));
-      if (found.height_cm != null) setHeightCm(String(found.height_cm));
-      if (found.weight_kg != null) setWeightKg(String(found.weight_kg));
-      setGoal(found.goal);
-      setLevel(found.experience_level);
-      setInjuries(found.injuries);
-      const prefs = found.preferences as Record<string, unknown> | undefined;
-      const validIds: TrainingSceneId[] = ['full_gym', 'mini_gym', 'home_gear', 'bodyweight'];
-      if (Array.isArray(prefs?.training_scenes)) {
-        const parsedScenes = prefs.training_scenes.filter((x): x is TrainingSceneId =>
-          validIds.includes(x as TrainingSceneId),
-        );
-        if (parsedScenes.length > 0) {
-          setScenes(parsedScenes);
-          const prefPrimary = prefs.primary_scene as TrainingSceneId | undefined;
-          setPrimaryScene(
-            prefPrimary && parsedScenes.includes(prefPrimary) ? prefPrimary : parsedScenes[0]!,
-          );
+    setLoadingProfile(true);
+    api
+      .listProfiles()
+      .then((res) => {
+        const found = res.profiles.find((p) => p.user_id === userId) ?? res.profiles[0];
+        if (!found) {
+          setHasExistingProfile(false);
+          setEditingWizard(true);
+          return;
         }
-      } else if (
-        prefs?.training_scene === 'full_gym' ||
-        prefs?.training_scene === 'mini_gym' ||
-        prefs?.training_scene === 'home_gear' ||
-        prefs?.training_scene === 'bodyweight'
-      ) {
-        setScenes([prefs.training_scene]);
-        setPrimaryScene(prefs.training_scene);
-      } else if (found.equipment.some((x) => /健身房|杠铃|龙门架/i.test(x))) {
-        setScenes(['full_gym']);
-        setPrimaryScene('full_gym');
-      } else if (found.equipment.some((x) => /哑铃|弹力带/i.test(x))) {
-        const inferred = found.equipment.some((x) => /居家|徒手/i.test(x)) ? 'home_gear' : 'mini_gym';
-        setScenes([inferred]);
-        setPrimaryScene(inferred);
-      } else {
-        setScenes(['bodyweight']);
-        setPrimaryScene('bodyweight');
-      }
-      if (typeof prefs?.days_per_week === 'number') setDaysPerWeek(prefs.days_per_week);
-      if (Array.isArray(prefs?.training_weekdays)) {
-        const parsedWd = prefs.training_weekdays
-          .map(Number)
-          .filter((n) => Number.isInteger(n) && n >= 1 && n <= 7)
-          .sort((a, b) => a - b);
-        if (parsedWd.length > 0) setTrainingWeekdays(parsedWd);
-      } else if (typeof prefs?.days_per_week === 'number') {
-        setTrainingWeekdays(presetWeekdaysForCount(prefs.days_per_week));
-      }
-      if (typeof prefs?.session_duration_min === 'number') {
-        setSessionDurationMin(prefs.session_duration_min);
-      }
-      if (Array.isArray(prefs?.focus_areas)) {
-        setFocusAreas(prefs.focus_areas.map(String));
-      }
-    });
+        setHasExistingProfile(true);
+        setEditingWizard(false);
+        setDisplayName(found.display_name);
+        setSex(found.sex);
+        if (found.age != null) setAge(String(found.age));
+        if (found.height_cm != null) setHeightCm(String(found.height_cm));
+        if (found.weight_kg != null) setWeightKg(String(found.weight_kg));
+        setGoal(found.goal);
+        setLevel(found.experience_level);
+        setInjuries(found.injuries);
+        const prefs = found.preferences as Record<string, unknown> | undefined;
+        const validIds: TrainingSceneId[] = ['full_gym', 'mini_gym', 'home_gear', 'bodyweight'];
+        if (Array.isArray(prefs?.training_scenes)) {
+          const parsedScenes = prefs.training_scenes.filter((x): x is TrainingSceneId =>
+            validIds.includes(x as TrainingSceneId),
+          );
+          if (parsedScenes.length > 0) {
+            setScenes(parsedScenes);
+            const prefPrimary = prefs.primary_scene as TrainingSceneId | undefined;
+            setPrimaryScene(
+              prefPrimary && parsedScenes.includes(prefPrimary) ? prefPrimary : parsedScenes[0]!,
+            );
+          }
+        } else if (
+          prefs?.training_scene === 'full_gym' ||
+          prefs?.training_scene === 'mini_gym' ||
+          prefs?.training_scene === 'home_gear' ||
+          prefs?.training_scene === 'bodyweight'
+        ) {
+          setScenes([prefs.training_scene]);
+          setPrimaryScene(prefs.training_scene);
+        } else if (found.equipment.some((x) => /健身房|杠铃|龙门架/i.test(x))) {
+          setScenes(['full_gym']);
+          setPrimaryScene('full_gym');
+        } else if (found.equipment.some((x) => /哑铃|弹力带/i.test(x))) {
+          const inferred = found.equipment.some((x) => /居家|徒手/i.test(x))
+            ? 'home_gear'
+            : 'mini_gym';
+          setScenes([inferred]);
+          setPrimaryScene(inferred);
+        } else {
+          setScenes(['bodyweight']);
+          setPrimaryScene('bodyweight');
+        }
+        if (typeof prefs?.days_per_week === 'number') setDaysPerWeek(prefs.days_per_week);
+        if (prefs?.split_preference === 'upper_lower' || prefs?.split_preference === 'ppl') {
+          setSplitPreference(prefs.split_preference);
+        }
+        if (Array.isArray(prefs?.training_weekdays)) {
+          const parsedWd = prefs.training_weekdays
+            .map(Number)
+            .filter((n) => Number.isInteger(n) && n >= 1 && n <= 7)
+            .sort((a, b) => a - b);
+          if (parsedWd.length > 0) setTrainingWeekdays(parsedWd);
+        } else if (typeof prefs?.days_per_week === 'number') {
+          setTrainingWeekdays(presetWeekdaysForCount(prefs.days_per_week));
+        }
+        if (typeof prefs?.session_duration_min === 'number') {
+          setSessionDurationMin(prefs.session_duration_min);
+        }
+        if (Array.isArray(prefs?.focus_areas)) {
+          setFocusAreas(prefs.focus_areas.map(String));
+        }
+      })
+      .finally(() => {
+        setLoadingProfile(false);
+      });
   }, [userId]);
 
   function toggleItem(list: string[], item: string, setter: (v: string[]) => void) {
@@ -254,6 +273,7 @@ export function ProfileView({ userId, defaultDisplayName, onProfileReady }: Prop
         primary_scene: activePrimary.id,
         days_per_week: trainingWeekdays.length,
         training_weekdays: trainingWeekdays,
+        split_preference: splitPreference,
         session_duration_min: sessionDurationMin,
         focus_areas: focusAreas,
       },
@@ -301,6 +321,7 @@ export function ProfileView({ userId, defaultDisplayName, onProfileReady }: Prop
     try {
       await api.saveProfile(buildDraftProfile());
       setHasExistingProfile(true);
+      setEditingWizard(false);
       showToast('训练档案已更新（当前课表保持不变）', 'success');
     } catch (err) {
       showToast(err instanceof Error ? err.message : '保存失败，请重试', 'error');
@@ -340,6 +361,7 @@ export function ProfileView({ userId, defaultDisplayName, onProfileReady }: Prop
           profile: buildDraftProfile(),
           days_per_week: trainingWeekdays.length,
           training_weekdays: trainingWeekdays,
+          split_preference: splitPreference,
           session_duration_min: sessionDurationMin,
           weekly_training_hours: computedHours,
           is_home_workout: isHome,
@@ -366,6 +388,8 @@ export function ProfileView({ userId, defaultDisplayName, onProfileReady }: Prop
         training_plan: previewResult.training_plan,
         nutrition_plan: previewResult.nutrition_plan,
       });
+      setHasExistingProfile(true);
+      setEditingWizard(false);
       showToast('专属训练与饮食方案已启用', 'success');
       onProfileReady();
     } catch (err) {
@@ -373,6 +397,16 @@ export function ProfileView({ userId, defaultDisplayName, onProfileReady }: Prop
     } finally {
       setCommitting(false);
     }
+  }
+
+  // Loading skeleton to avoid wizard flash
+  if (loadingProfile) {
+    return (
+      <div className="mx-auto max-w-2xl space-y-4">
+        <div className="h-44 animate-pulse rounded-[24px] bg-[#1C1C1E]" />
+        <div className="h-36 animate-pulse rounded-[24px] bg-[#1C1C1E]" />
+      </div>
+    );
   }
 
   // Generating progress view
@@ -438,12 +472,13 @@ export function ProfileView({ userId, defaultDisplayName, onProfileReady }: Prop
           <p className="mt-1 text-xs text-neutral-400">{tp.payload.weekly_frequency}</p>
         </div>
 
-        {summary?.coach_note && (
+        {summary?.recommended_split_reason && (
           <div className="rounded-2xl border border-white/[0.08] bg-white/[0.03] p-4 text-xs leading-relaxed text-neutral-200">
-            <div className="mb-1 font-bold text-[#CCFF00]">
-              {summary.ai_generated ? 'AI 私教初评点评' : '私教初评点评'}
-            </div>
-            {summary.coach_note}
+            <div className="mb-1 font-bold text-[#CCFF00]">排课与循环说明</div>
+            <p>{summary.recommended_split_reason}</p>
+            {summary.coach_note && (
+              <p className="mt-1.5 text-neutral-400">{summary.coach_note}</p>
+            )}
           </div>
         )}
 
@@ -524,20 +559,164 @@ export function ProfileView({ userId, defaultDisplayName, onProfileReady }: Prop
     );
   }
 
+  // Read-Only Profile Detail Summary (when profile already exists and not editing)
+  if (hasExistingProfile && !editingWizard) {
+    const goalLabel = GOAL_CARDS.find((g) => g.id === goal)?.label ?? goal;
+    const levelLabel =
+      level === 'beginner' ? '新手入门' : level === 'intermediate' ? '有一定基础' : '中高阶训练者';
+    const primarySceneLabel =
+      SCENE_PRESETS.find((s) => s.id === primaryScene)?.label ?? '商业健身房';
+    const allSceneLabels = scenes
+      .map((id) => SCENE_PRESETS.find((s) => s.id === id)?.label)
+      .filter(Boolean);
+    const weekdayText = trainingWeekdays
+      .map((d) => WEEKDAY_OPTIONS.find((w) => w.id === d)?.label)
+      .filter(Boolean)
+      .join(' / ');
+    const splitLabel =
+      trainingWeekdays.length <= 2
+        ? '上下肢 2 日循环'
+        : trainingWeekdays.length === 3
+          ? splitPreference === 'upper_lower'
+            ? '上下肢 2 日交替滚动'
+            : '经典推 / 拉 / 腿 3 日循环'
+          : '推 / 拉 / 腿 3 日顺延轮转';
+
+    return (
+      <div className="mx-auto max-w-2xl space-y-5">
+        {/* Clean Full-Bleed Native Header on Mobile, Card on Desktop */}
+        <section className="sm:apple-card sm:p-7">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex min-w-0 items-center gap-3.5">
+              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#CCFF00] text-base font-black text-black">
+                {(displayName || '学').slice(0, 1).toUpperCase()}
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <h2 className="truncate text-lg font-black tracking-tight text-white sm:text-xl">
+                    {displayName || '学员'}
+                  </h2>
+                  <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#CCFF00]/15 px-2 py-0.5 text-[10px] font-bold text-[#CCFF00]">
+                    <CheckCircle2 className="h-3 w-3" />
+                    <span>执行中</span>
+                  </span>
+                </div>
+                <p className="mt-0.5 text-xs text-neutral-400">
+                  {sex === 'male' ? '男' : '女'}
+                  {age ? ` · ${age} 岁` : ''}
+                  {heightCm ? ` · ${heightCm} cm` : ''}
+                  {weightKg ? ` · ${weightKg} kg` : ''}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setStep(0);
+                setEditingWizard(true);
+              }}
+              className="hidden shrink-0 rounded-full border border-white/15 px-4 py-2 text-xs font-bold text-white transition hover:bg-white/10 sm:inline-flex"
+            >
+              修改 / 重新定制
+            </button>
+          </div>
+
+          <div className="mt-5 grid grid-cols-3 gap-2.5 text-center text-xs">
+            <div className="rounded-2xl border border-white/[0.08] bg-white/[0.03] px-2.5 py-3">
+              <div className="text-[10px] text-neutral-500">当前目标</div>
+              <div className="mt-1 truncate font-extrabold text-white">{goalLabel}</div>
+            </div>
+            <div className="rounded-2xl border border-white/[0.08] bg-white/[0.03] px-2.5 py-3">
+              <div className="text-[10px] text-neutral-500">训练基础</div>
+              <div className="mt-1 truncate font-extrabold text-white">{levelLabel}</div>
+            </div>
+            <div className="rounded-2xl border border-white/[0.08] bg-white/[0.03] px-2.5 py-3">
+              <div className="text-[10px] text-neutral-500">单次耗时</div>
+              <div className="mt-1 font-extrabold text-white tabular-nums">
+                {sessionDurationMin} 分钟
+              </div>
+            </div>
+          </div>
+
+          {/* Native Grouped Detail List */}
+          <div className="mt-4 divide-y divide-white/[0.06] rounded-2xl border border-white/[0.08] bg-white/[0.03] px-4 text-xs">
+            <div className="flex items-center justify-between gap-3 py-3.5">
+              <span className="shrink-0 text-neutral-400">训练场地</span>
+              <span className="text-right font-bold text-white">
+                {primarySceneLabel}
+                {allSceneLabels.length > 1
+                  ? ` · 备选${allSceneLabels.filter((l) => l !== primarySceneLabel).join('、')}`
+                  : ''}
+              </span>
+            </div>
+            <div className="flex items-center justify-between gap-3 py-3.5">
+              <span className="shrink-0 text-neutral-400">每周练休</span>
+              <span className="text-right font-bold text-white">
+                每周 {trainingWeekdays.length} 练（{weekdayText}）
+              </span>
+            </div>
+            <div className="flex items-center justify-between gap-3 py-3.5">
+              <span className="shrink-0 text-neutral-400">分化循环</span>
+              <span className="text-right font-bold text-[#CCFF00]">{splitLabel}</span>
+            </div>
+            <div className="flex items-center justify-between gap-3 py-3.5">
+              <span className="shrink-0 text-neutral-400">重点强化</span>
+              <span className="text-right font-bold text-white">
+                {focusAreas.length > 0 ? focusAreas.join('、') : '全身均衡'}
+              </span>
+            </div>
+            <div className="flex items-center justify-between gap-3 py-3.5">
+              <span className="shrink-0 text-neutral-400">关节保护</span>
+              <span className="text-right font-bold text-white">
+                {injuries.length > 0 ? (
+                  <span className="text-[#FA114F]">{injuries.join('、')}</span>
+                ) : (
+                  '无特殊伤病'
+                )}
+              </span>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              setStep(0);
+              setEditingWizard(true);
+            }}
+            className="volt-btn mt-5 w-full rounded-full py-3.5 text-sm font-black transition active:scale-[0.98] sm:hidden"
+          >
+            修改档案 / 重新定制方案
+          </button>
+        </section>
+      </div>
+    );
+  }
+
   return (
     <form
       onSubmit={handleSaveAndGenerate}
-      className="apple-card mx-auto max-w-2xl space-y-6 p-6 sm:p-8"
+      className="mx-auto max-w-2xl space-y-6 sm:apple-card sm:p-8"
     >
       {/* Header + 4-Step Progress Bar */}
       <div>
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-2">
           <h2 className="text-xl font-black tracking-tight text-white sm:text-2xl">
-            私教初评与档案
+            {hasExistingProfile ? '修改档案与重新定制' : '私教初评与档案'}
           </h2>
-          <span className="text-xs font-bold text-neutral-400 tabular-nums">
-            第 {step + 1} / {STEP_LABELS.length} 步
-          </span>
+          <div className="flex items-center gap-3">
+            {hasExistingProfile && (
+              <button
+                type="button"
+                onClick={() => setEditingWizard(false)}
+                className="text-xs font-bold text-neutral-400 hover:text-white"
+              >
+                取消
+              </button>
+            )}
+            <span className="text-xs font-bold text-neutral-400 tabular-nums">
+              第 {step + 1} / {STEP_LABELS.length} 步
+            </span>
+          </div>
         </div>
 
         <div className="mt-4 grid grid-cols-4 gap-2">
@@ -734,8 +913,8 @@ export function ProfileView({ userId, defaultDisplayName, onProfileReady }: Prop
             <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
               {[
                 { d: 2, label: '每周 2 练', hint: '上下肢二分化' },
-                { d: 3, label: '每周 3 练', hint: '上下肢循环' },
-                { d: 4, label: '每周 4 练', hint: '科学三分化' },
+                { d: 3, label: '每周 3 练', hint: '经典三分化' },
+                { d: 4, label: '每周 4 练', hint: '标准三分化' },
                 { d: 5, label: '每周 5 练', hint: '高频三分化' },
               ].map((opt) => {
                 const active = daysPerWeek === opt.d;
@@ -802,6 +981,57 @@ export function ProfileView({ userId, defaultDisplayName, onProfileReady }: Prop
                 })}
               </div>
             </div>
+
+            {trainingWeekdays.length === 3 && (
+              <div className="mt-3 rounded-2xl border border-white/[0.08] bg-white/[0.02] p-3.5">
+                <div className="mb-2 text-[11px] font-bold text-neutral-300">
+                  每周 3 练，你更喜欢哪种循环方式？
+                </div>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {[
+                    {
+                      id: 'upper_lower' as const,
+                      title: '上下肢交替滚动（2 日循环）',
+                      desc: '第1周 上-下-上，第2周 下-上-下；每 4–5 天练一次，巩固发力更快',
+                    },
+                    {
+                      id: 'ppl' as const,
+                      title: '经典推 / 拉 / 腿（3 日循环）',
+                      desc: '每周固定推、拉、腿各一天；部位专注、节奏最清晰好坚持',
+                    },
+                  ].map((opt) => {
+                    const active = splitPreference === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setSplitPreference(opt.id)}
+                        className={`rounded-xl border p-3 text-left transition ${
+                          active
+                            ? 'border-[#CCFF00] bg-[#CCFF00]/12'
+                            : 'border-white/10 bg-white/[0.02] hover:bg-white/[0.05]'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2 text-xs font-bold text-white">
+                          <span>{opt.title}</span>
+                          {active && <Check className="h-3.5 w-3.5 shrink-0 text-[#CCFF00]" />}
+                        </div>
+                        <p className="mt-1 text-[11px] leading-relaxed text-neutral-400">
+                          {opt.desc}
+                        </p>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {trainingWeekdays.length >= 4 && (
+              <div className="mt-2.5 px-1 text-[11px] text-neutral-400">
+                每周 {trainingWeekdays.length} 练将采用「推 / 拉 / 下肢」3 日顺延轮转（如本周 推-拉-腿-推，下周 拉-腿-推-拉），让每个部位每{' '}
+                {trainingWeekdays.length === 4 ? '5' : '4'} 天刺激一次。
+              </div>
+            )}
           </div>
 
           <div>

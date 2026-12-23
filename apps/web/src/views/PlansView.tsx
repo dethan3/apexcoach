@@ -80,6 +80,52 @@ function buildPlanWeekSlots(
   });
 }
 
+function formatPortionEstimate(food: string, amount: number, unit: string): { label: string; portion: string } {
+  if (food.includes('燕麦')) {
+    const spoons = Math.max(2, Math.round(amount / 15));
+    return { label: '燕麦 / 全麦主食', portion: `约 ${spoons} 满勺干燕麦（或 2 片全麦吐司）` };
+  }
+  if (food.includes('全蛋')) {
+    return { label: '鸡蛋', portion: `${amount} 个` };
+  }
+  if (food.includes('坚果')) {
+    return { label: '原味坚果', portion: amount >= 15 ? '约 1 小把' : '约半小把' };
+  }
+  if (food.includes('蓝莓') || food.includes('西红柿')) {
+    return { label: '低糖水果', portion: '约 1 小捧（蓝莓 / 圣女果 / 苹果半个）' };
+  }
+  if (food.includes('生米')) {
+    const cooked = Math.round(amount * 2.5);
+    const bowls = Math.max(0.5, Math.round((cooked / 170) * 2) / 2);
+    return { label: '主食（米饭 / 面条 / 杂粮）', portion: `约 ${bowls} 碗熟米饭` };
+  }
+  if (food.includes('红薯')) {
+    const pieces = Math.max(0.5, Math.round((amount / 250) * 2) / 2);
+    return { label: '粗粮主食（红薯 / 玉米 / 土豆）', portion: `约 ${pieces} 个中等红薯（或 1 根甜玉米）` };
+  }
+  if (food.includes('鸡') || food.includes('牛肉')) {
+    const palms = Math.max(1, Math.round((amount / 120) * 2) / 2);
+    return {
+      label: food.includes('牛肉') ? '优质蛋白（牛肉 / 瘦肉 / 豆制品）' : '优质蛋白（鸡肉 / 鱼虾 / 瘦肉）',
+      portion: `约 ${palms} 掌心份量`,
+    };
+  }
+  if (food.includes('油')) {
+    const spoons = Math.max(0.5, Math.round((amount / 10) * 2) / 2);
+    return { label: '烹调油', portion: `约 ${spoons} 瓷勺（外食避开红油汤汁即可）` };
+  }
+  if (food.includes('蔬菜')) {
+    return { label: '蔬菜', portion: '约 2 捧青菜（尽量多吃深色绿叶菜）' };
+  }
+  return { label: food, portion: `${amount} ${unit}` };
+}
+
+const MEAL_CASUAL_TIPS = [
+  '外食/赶时间：全麦三明治或 2 个水煮蛋 + 1 杯无糖豆浆/牛奶 + 1 个小玉米就能搞定。',
+  '食堂/外卖参考：1 份白切鸡/卤牛肉/清蒸鱼 + 正常米饭 + 1 份清炒时蔬，少淋浓油酱汁。',
+  '晚餐轻松吃：瘦肉/鱼虾/豆腐为主 + 适量粗粮 + 多吃蔬菜，睡前 3 小时吃完更好睡。',
+];
+
 export function PlansView({
   userId,
   initialSubTab,
@@ -88,6 +134,7 @@ export function PlansView({
   onGoToProfile,
 }: Props) {
   const [subTab, setSubTab] = useState<'training' | 'nutrition'>(initialSubTab ?? 'training');
+  const [proNutritionMode, setProNutritionMode] = useState(false);
   const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState(false);
   const [regenConfirmOpen, setRegenConfirmOpen] = useState(false);
@@ -782,13 +829,17 @@ export function PlansView({
       )}
 
       {subTab === 'nutrition' && np && activeMacros && (
-        <div className="space-y-5">
+        <div className="space-y-4">
           <div className="apple-card p-5 sm:p-6">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h2 className="text-xl font-black text-white sm:text-2xl">{np.title}</h2>
+                <h2 className="text-lg font-black text-white sm:text-xl">
+                  {proNutritionMode ? np.title : '日常饮食参考'}
+                </h2>
                 <div className="mt-0.5 text-xs text-neutral-400">
-                  参考体重 {np.payload.weight_kg} kg
+                  {proNutritionMode
+                    ? `精确备餐模式 · 参考体重 ${np.payload.weight_kg} kg`
+                    : '不用死磕克重：守住蛋白质与大致主食量，80% 吃干净就能稳步出效果'}
                 </div>
               </div>
               <div className="flex gap-1 rounded-full border border-white/10 bg-white/[0.04] p-1">
@@ -808,7 +859,7 @@ export function PlansView({
                 >
                   休息日
                 </button>
-                {np.payload.high_carb_refeed_day && (
+                {proNutritionMode && np.payload.high_carb_refeed_day && (
                   <button
                     onClick={() => setMacroMode('high_carb_refeed_day')}
                     className={`rounded-full px-3.5 py-1.5 text-xs font-bold ${
@@ -823,122 +874,220 @@ export function PlansView({
               </div>
             </div>
 
-            <div className="mt-5 grid grid-cols-2 gap-3 tabular-nums sm:grid-cols-4">
-              <div className="rounded-2xl border border-white/[0.07] bg-white/[0.02] p-4">
-                <div className="text-[11px] font-medium text-neutral-500">每日热量</div>
-                <div className="mt-1 text-2xl font-black text-white">
-                  {activeMacros.calories_kcal}
-                  <span className="ml-0.5 text-xs font-medium text-neutral-500">kcal</span>
+            {/* Pro Nutrition Recipe Toggle Switch */}
+            <div className="mt-4 flex items-center justify-between gap-3 rounded-2xl border border-white/[0.08] bg-white/[0.02] px-4 py-3">
+              <div className="min-w-0">
+                <div className="text-xs font-bold text-white">专业营养学推荐食谱（精确称重）</div>
+                <div className="mt-0.5 text-[11px] text-neutral-400">
+                  {proNutritionMode
+                    ? '已展开：显示精确生熟克重、g/kg 系数、补剂清单与备餐换算器'
+                    : '默认仅做日常份量参考；有厨房秤想精准备餐时再打开'}
                 </div>
               </div>
-              <div className="rounded-2xl border border-white/[0.07] bg-white/[0.02] p-4">
-                <div className="text-[11px] font-bold text-[#FF9F0A]">
-                  碳水 · {activeMacros.carbs_per_kg} g/kg
-                </div>
-                <div className="mt-1 text-2xl font-black text-[#FF9F0A]">{activeMacros.carbs_g}g</div>
-              </div>
-              <div className="rounded-2xl border border-white/[0.07] bg-white/[0.02] p-4">
-                <div className="text-[11px] font-bold text-[#CCFF00]">
-                  蛋白 · {activeMacros.protein_per_kg} g/kg
-                </div>
-                <div className="mt-1 text-2xl font-black text-[#CCFF00]">
-                  {activeMacros.protein_g}g
-                </div>
-              </div>
-              <div className="rounded-2xl border border-white/[0.07] bg-white/[0.02] p-4">
-                <div className="text-[11px] font-bold text-emerald-400">
-                  脂肪 · {activeMacros.fat_per_kg} g/kg
-                </div>
-                <div className="mt-1 text-2xl font-black text-emerald-400">{activeMacros.fat_g}g</div>
-              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={proNutritionMode}
+                onClick={() => {
+                  const next = !proNutritionMode;
+                  setProNutritionMode(next);
+                  if (!next && macroMode === 'high_carb_refeed_day') {
+                    setMacroMode('training_day');
+                  }
+                }}
+                className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
+                  proNutritionMode ? 'bg-[#CCFF00]' : 'bg-white/15'
+                }`}
+              >
+                <span
+                  className={`inline-block h-4 w-4 transform rounded-full transition-transform ${
+                    proNutritionMode ? 'translate-x-6 bg-black' : 'translate-x-1 bg-white'
+                  }`}
+                />
+              </button>
             </div>
 
-            <div className="mt-4">
-              <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-white/10">
-                <div className="bg-[#FF9F0A]" style={{ width: `${carbPct}%` }} />
-                <div className="bg-[#CCFF00]" style={{ width: `${protPct}%` }} />
-                <div className="bg-emerald-400" style={{ width: `${fatPct}%` }} />
-              </div>
-              <div className="mt-1.5 flex justify-between text-[11px] font-semibold text-neutral-400 tabular-nums">
-                <span>碳水 {carbPct}%</span>
-                <span>蛋白 {protPct}%</span>
-                <span>脂肪 {fatPct}%</span>
-              </div>
-            </div>
-
-            <div className="mt-4 flex flex-wrap gap-2 text-xs text-neutral-200">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.03] px-3.5 py-1.5">
-                <Droplets className="h-3.5 w-3.5 text-emerald-400" />
-                饮水 {np.payload.hydration_liters.join('–')}L（{np.payload.hydration_cutoff}）
-              </span>
-              <span className="rounded-full border border-white/10 bg-white/[0.03] px-3.5 py-1.5">
-                食盐 {np.payload.daily_salt_g}g/天（练前 {np.payload.preworkout_salt_g}g）
-              </span>
-              <span className="rounded-full border border-white/10 bg-white/[0.03] px-3.5 py-1.5">
-                蔬菜 {np.payload.vegetables_g.join('–')}g/天
-              </span>
-            </div>
-          </div>
-
-          <div className="grid gap-4 md:grid-cols-3">
-            {activeMeals.map((m, idx) => (
-              <div key={idx} className="apple-card p-5">
-                <div className="text-base font-extrabold text-white">{m.meal_name}</div>
-                <div className="text-xs text-neutral-400">{m.timing}</div>
-                <ul className="mt-3 divide-y divide-white/[0.06] text-xs">
-                  {m.items.map((item, i) => (
-                    <li key={i} className="py-2.5 first:pt-0 last:pb-0">
-                      <div className="flex justify-between gap-2 font-bold text-white">
-                        <span>{item.food}</span>
-                        <span className="shrink-0 tabular-nums text-[#CCFF00]">
-                          {item.amount_g} {item.unit}
-                        </span>
-                      </div>
-                      {item.note && <div className="mt-0.5 text-[11px] text-neutral-400">{item.note}</div>}
-                    </li>
-                  ))}
-                </ul>
-                <div className="mt-3 border-t border-white/[0.06] pt-2.5 text-[11px] font-semibold text-neutral-400 tabular-nums">
-                  碳 {m.est_carbs_g}g · 蛋 {m.est_protein_g}g · 脂 {m.est_fat_g}g
-                </div>
-              </div>
-            ))}
-          </div>
-
-          <div className="grid gap-4 md:grid-cols-2">
-            <div className="apple-card p-5">
-              <div className="mb-3 text-sm font-extrabold text-white">基础补剂清单</div>
-              <div className="divide-y divide-white/[0.06]">
-                {np.payload.supplements.map((s, i) => (
-                  <div key={i} className="py-3 text-xs first:pt-0 last:pb-0">
-                    <div className="flex justify-between gap-2 font-bold text-[#CCFF00]">
-                      <span>{s.name}</span>
-                      <span className="shrink-0">{s.dosage}</span>
+            {proNutritionMode ? (
+              <>
+                <div className="mt-4 grid grid-cols-2 gap-3 tabular-nums sm:grid-cols-4">
+                  <div className="rounded-2xl border border-white/[0.07] bg-white/[0.02] p-4">
+                    <div className="text-[11px] font-medium text-neutral-500">每日热量</div>
+                    <div className="mt-1 text-2xl font-black text-white">
+                      {activeMacros.calories_kcal}
+                      <span className="ml-0.5 text-xs font-medium text-neutral-500">kcal</span>
                     </div>
-                    <div className="mt-1 text-neutral-200">时机：{s.timing}</div>
-                    <div className="mt-0.5 text-neutral-400">{s.note}</div>
                   </div>
-                ))}
-              </div>
-            </div>
+                  <div className="rounded-2xl border border-white/[0.07] bg-white/[0.02] p-4">
+                    <div className="text-[11px] font-bold text-[#FF9F0A]">
+                      碳水 · {activeMacros.carbs_per_kg} g/kg
+                    </div>
+                    <div className="mt-1 text-2xl font-black text-[#FF9F0A]">
+                      {activeMacros.carbs_g}g
+                    </div>
+                  </div>
+                  <div className="rounded-2xl border border-white/[0.07] bg-white/[0.02] p-4">
+                    <div className="text-[11px] font-bold text-[#CCFF00]">
+                      蛋白 · {activeMacros.protein_per_kg} g/kg
+                    </div>
+                    <div className="mt-1 text-2xl font-black text-[#CCFF00]">
+                      {activeMacros.protein_g}g
+                    </div>
+                  </div>
+                  <div className="rounded-2xl border border-white/[0.07] bg-white/[0.02] p-4">
+                    <div className="text-[11px] font-bold text-emerald-400">
+                      脂肪 · {activeMacros.fat_per_kg} g/kg
+                    </div>
+                    <div className="mt-1 text-2xl font-black text-emerald-400">
+                      {activeMacros.fat_g}g
+                    </div>
+                  </div>
+                </div>
 
-            {converterCard}
+                <div className="mt-4">
+                  <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-white/10">
+                    <div className="bg-[#FF9F0A]" style={{ width: `${carbPct}%` }} />
+                    <div className="bg-[#CCFF00]" style={{ width: `${protPct}%` }} />
+                    <div className="bg-emerald-400" style={{ width: `${fatPct}%` }} />
+                  </div>
+                  <div className="mt-1.5 flex justify-between text-[11px] font-semibold text-neutral-400 tabular-nums">
+                    <span>碳水 {carbPct}%</span>
+                    <span>蛋白 {protPct}%</span>
+                    <span>脂肪 {fatPct}%</span>
+                  </div>
+                </div>
+
+                <div className="mt-4 flex flex-wrap gap-2 text-xs text-neutral-200">
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.03] px-3.5 py-1.5">
+                    <Droplets className="h-3.5 w-3.5 text-emerald-400" />
+                    饮水 {np.payload.hydration_liters.join('–')}L（{np.payload.hydration_cutoff}）
+                  </span>
+                  <span className="rounded-full border border-white/10 bg-white/[0.03] px-3.5 py-1.5">
+                    食盐 {np.payload.daily_salt_g}g/天（练前 {np.payload.preworkout_salt_g}g）
+                  </span>
+                  <span className="rounded-full border border-white/10 bg-white/[0.03] px-3.5 py-1.5">
+                    蔬菜 {np.payload.vegetables_g.join('–')}g/天
+                  </span>
+                </div>
+              </>
+            ) : (
+              <div className="mt-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs tabular-nums">
+                  <span className="text-neutral-400">
+                    每日大致参考热量{' '}
+                    <strong className="text-base font-black text-white">
+                      约 {activeMacros.calories_kcal} kcal
+                    </strong>
+                  </span>
+                  <span className="text-neutral-400">
+                    饮水 {np.payload.hydration_liters.join('–')}L · 多吃绿叶菜
+                  </span>
+                </div>
+                <div className="flex h-2 w-full overflow-hidden rounded-full bg-white/10">
+                  <div className="bg-[#FF9F0A]" style={{ width: `${carbPct}%` }} />
+                  <div className="bg-[#CCFF00]" style={{ width: `${protPct}%` }} />
+                  <div className="bg-emerald-400" style={{ width: `${fatPct}%` }} />
+                </div>
+                <div className="flex justify-between text-[11px] font-semibold text-neutral-400 tabular-nums">
+                  <span>主食碳水 {carbPct}%</span>
+                  <span>优质蛋白 {protPct}%</span>
+                  <span>健康脂肪 {fatPct}%</span>
+                </div>
+              </div>
+            )}
           </div>
 
-          {np.payload.execution_rules && np.payload.execution_rules.length > 0 && (
-            <div className="apple-card p-5">
-              <div className="mb-3 text-sm font-extrabold text-white">日常执行与饮食习惯</div>
-              <div className="grid gap-3 md:grid-cols-2">
-                {np.payload.execution_rules.map((rule, i) => (
-                  <div
-                    key={i}
-                    className="rounded-2xl border border-white/[0.07] bg-white/[0.02] p-3.5 text-xs"
-                  >
-                    <div className="font-bold text-[#CCFF00]">{rule.title}</div>
-                    <p className="mt-1.5 leading-relaxed text-neutral-300">{rule.detail}</p>
+          {proNutritionMode ? (
+            <>
+              <div className="grid gap-4 md:grid-cols-3">
+                {activeMeals.map((m, idx) => (
+                  <div key={idx} className="apple-card p-5">
+                    <div className="text-base font-extrabold text-white">{m.meal_name}</div>
+                    <div className="text-xs text-neutral-400">{m.timing}</div>
+                    <ul className="mt-3 divide-y divide-white/[0.06] text-xs">
+                      {m.items.map((item, i) => (
+                        <li key={i} className="py-2.5 first:pt-0 last:pb-0">
+                          <div className="flex justify-between gap-2 font-bold text-white">
+                            <span>{item.food}</span>
+                            <span className="shrink-0 tabular-nums text-[#CCFF00]">
+                              {item.amount_g} {item.unit}
+                            </span>
+                          </div>
+                          {item.note && (
+                            <div className="mt-0.5 text-[11px] text-neutral-400">{item.note}</div>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                    <div className="mt-3 border-t border-white/[0.06] pt-2.5 text-[11px] font-semibold text-neutral-400 tabular-nums">
+                      碳 {m.est_carbs_g}g · 蛋 {m.est_protein_g}g · 脂 {m.est_fat_g}g
+                    </div>
                   </div>
                 ))}
               </div>
+
+              <div className="grid gap-4 md:grid-cols-2">
+                <div className="apple-card p-5">
+                  <div className="mb-3 text-sm font-extrabold text-white">基础补剂清单</div>
+                  <div className="divide-y divide-white/[0.06]">
+                    {np.payload.supplements.map((s, i) => (
+                      <div key={i} className="py-3 text-xs first:pt-0 last:pb-0">
+                        <div className="flex justify-between gap-2 font-bold text-[#CCFF00]">
+                          <span>{s.name}</span>
+                          <span className="shrink-0">{s.dosage}</span>
+                        </div>
+                        <div className="mt-1 text-neutral-200">时机：{s.timing}</div>
+                        <div className="mt-0.5 text-neutral-400">{s.note}</div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {converterCard}
+              </div>
+
+              {np.payload.execution_rules && np.payload.execution_rules.length > 0 && (
+                <div className="apple-card p-5">
+                  <div className="mb-3 text-sm font-extrabold text-white">日常执行与饮食习惯</div>
+                  <div className="grid gap-3 md:grid-cols-2">
+                    {np.payload.execution_rules.map((rule, i) => (
+                      <div
+                        key={i}
+                        className="rounded-2xl border border-white/[0.07] bg-white/[0.02] p-3.5 text-xs"
+                      >
+                        <div className="font-bold text-[#CCFF00]">{rule.title}</div>
+                        <p className="mt-1.5 leading-relaxed text-neutral-300">{rule.detail}</p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </>
+          ) : (
+            <div className="grid gap-4 md:grid-cols-3">
+              {activeMeals.map((m, idx) => (
+                <div key={idx} className="apple-card flex flex-col justify-between p-5">
+                  <div>
+                    <div className="text-base font-extrabold text-white">
+                      {idx === 0 ? '早餐参考' : idx === 1 ? '午餐 / 练后主餐' : '晚餐参考'}
+                    </div>
+                    <div className="text-xs text-neutral-400">{m.timing}</div>
+                    <ul className="mt-3 divide-y divide-white/[0.06] text-xs">
+                      {m.items.map((item, i) => {
+                        const est = formatPortionEstimate(item.food, item.amount_g, item.unit);
+                        return (
+                          <li key={i} className="py-2.5 first:pt-0 last:pb-0">
+                            <div className="font-bold text-white">{est.label}</div>
+                            <div className="mt-0.5 text-[#CCFF00]">{est.portion}</div>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
+                  <p className="mt-3 border-t border-white/[0.06] pt-2.5 text-[11px] leading-relaxed text-neutral-400">
+                    {MEAL_CASUAL_TIPS[idx] ?? MEAL_CASUAL_TIPS[1]}
+                  </p>
+                </div>
+              ))}
             </div>
           )}
         </div>

@@ -13,7 +13,7 @@ export default defineConfig({
       manifest: {
         name: 'ApexCoach · 多学科智能健身私教',
         short_name: 'ApexCoach',
-        description: '科学训练规划、逐组记录、10天/4周成果检验与多学科溯源健身私教',
+        description: '本地优先、离线可用的科学训练规划、逐组记录与多学科健身知识库',
         theme_color: '#000000',
         background_color: '#000000',
         display: 'standalone',
@@ -41,17 +41,14 @@ export default defineConfig({
         runtimeCaching: [
           {
             urlPattern: ({ url }) =>
-              url.pathname.startsWith('/api/today') ||
-              url.pathname.startsWith('/api/plans') ||
-              url.pathname.startsWith('/api/knowledge/books'),
-            handler: 'NetworkFirst',
+              url.pathname === '/knowledge-index.json' || url.pathname.startsWith('/books/'),
+            handler: 'StaleWhileRevalidate',
             options: {
-              cacheName: 'apexcoach-api-cache',
+              cacheName: 'apexcoach-knowledge-cache',
               expiration: {
-                maxEntries: 50,
-                maxAgeSeconds: 60 * 60 * 24 * 7,
+                maxEntries: 30,
+                maxAgeSeconds: 60 * 60 * 24 * 30,
               },
-              networkTimeoutSeconds: 4,
             },
           },
         ],
@@ -64,11 +61,5 @@ export default defineConfig({
   ],
   server: {
     port: 5173,
-    proxy: {
-      '/api': {
-        target: 'http://localhost:3001',
-        changeOrigin: true,
-      },
-    },
   },
 });

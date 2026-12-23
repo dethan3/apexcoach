@@ -26,7 +26,13 @@ import { VideoDemoBadge } from '../components/VideoDemoBadge';
 
 interface Props {
   userId: string;
+  intent?: {
+    overrideRest?: boolean;
+    dayIndex?: number;
+    nonce: number;
+  };
   onGoToProfile: () => void;
+  onGoToSummary?: () => void;
   onGoToPlans: (opts?: {
     subTab?: 'training' | 'nutrition';
     macroMode?: 'training_day' | 'rest_day';
@@ -103,7 +109,7 @@ const RPE_OPTIONS = [
   { val: '10', label: '极限', sub: '10' },
 ];
 
-export function TodayView({ userId, onGoToProfile, onGoToPlans }: Props) {
+export function TodayView({ userId, intent, onGoToProfile, onGoToSummary, onGoToPlans }: Props) {
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState<Awaited<ReturnType<typeof api.getToday>> | null>(null);
   const [selectedDayIndex, setSelectedDayIndex] = useState<number | undefined>(undefined);
@@ -249,6 +255,17 @@ export function TodayView({ userId, onGoToProfile, onGoToPlans }: Props) {
   useEffect(() => {
     loadToday();
   }, [userId]);
+
+  useEffect(() => {
+    if (!intent || intent.nonce === 0) return;
+    if (intent.overrideRest) {
+      setOverrideRestDay(true);
+    }
+    if (intent.dayIndex !== undefined) {
+      setSelectedDayIndex(intent.dayIndex);
+      loadToday(intent.dayIndex);
+    }
+  }, [intent?.nonce]);
 
   // Persist workout draft automatically on change
   useEffect(() => {
@@ -784,78 +801,109 @@ export function TodayView({ userId, onGoToProfile, onGoToPlans }: Props) {
         </div>
       )}
 
-      {/* Rest Day View when today is scheduled as Rest */}
+      {/* Rest Day View: Free-select workout hub instead of a locked dead-end */}
       {showRestDayView ? (
-        <section className="apple-card p-6 sm:p-7">
-          <div className="flex flex-col justify-between gap-5 sm:flex-row sm:items-center">
-            <div className="space-y-2.5">
-              <div className="flex flex-wrap items-center gap-2">
-                {todayFormatted && (
-                  <span className="text-xs font-bold text-neutral-400">{todayFormatted}</span>
-                )}
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-400/15 px-3 py-0.5 text-xs font-bold text-emerald-400">
-                  休息恢复日
-                </span>
+        <div className="space-y-4">
+          <section className="apple-card p-5 sm:p-6">
+            <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  {todayFormatted && (
+                    <span className="text-xs font-bold text-neutral-400">{todayFormatted}</span>
+                  )}
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-400/15 px-3 py-0.5 text-xs font-bold text-emerald-400">
+                    计划休息日
+                  </span>
+                </div>
+                <h2 className="text-xl font-black tracking-tight text-white sm:text-2xl">
+                  今天原本休息，也可以随时加练
+                </h2>
+                <p className="max-w-xl text-xs leading-relaxed text-neutral-400 sm:text-sm">
+                  如果今天精力充沛，可以直接提前开始下一练，或任选下方一个训练日开练；练完系统会自动顺延节奏。
+                </p>
               </div>
-              <h2 className="text-xl font-black tracking-tight text-white sm:text-2xl">
-                好好休息，肌肉是在恢复里长出来的
-              </h2>
-              <p className="max-w-xl text-xs leading-relaxed text-neutral-400 sm:text-sm">
-                今天按计划不安排高强度力量训练。保证 7–8 小时深睡、吃够蛋白质，可以顺手做 15 分钟拉伸或轻松散步促进恢复。
-              </p>
+              <button
+                type="button"
+                onClick={() => setOverrideRestDay(true)}
+                className="volt-btn shrink-0 rounded-full px-6 py-3 text-xs font-black transition active:scale-95 sm:text-sm"
+              >
+                提前开始下一练 →
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={() => setOverrideRestDay(true)}
-              className="volt-btn shrink-0 rounded-full px-6 py-3 text-xs font-black transition active:scale-95 sm:text-sm"
-            >
-              今天状态好，提前开练 →
-            </button>
-          </div>
 
-          {data.nutrition_plan && (
-            <div className="mt-5 grid grid-cols-2 gap-3 border-t border-white/[0.08] pt-5 text-xs tabular-nums sm:grid-cols-4">
-              <div className="rounded-2xl bg-black/45 p-3.5">
-                <div className="text-neutral-500">休息日热量</div>
-                <div className="mt-1 text-lg font-black text-white">
-                  {data.nutrition_plan.payload.rest_day.calories_kcal}{' '}
-                  <span className="text-[11px] font-medium text-neutral-500">kcal</span>
+            {data.preview.available_days && data.preview.available_days.length > 0 && (
+              <div className="mt-5 border-t border-white/[0.08] pt-4">
+                <div className="mb-2.5 text-[11px] font-bold text-neutral-500">
+                  或任选一个训练日开练
+                </div>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {data.preview.available_days.map((d) => (
+                    <button
+                      key={d.day_index}
+                      type="button"
+                      onClick={() => {
+                        setOverrideRestDay(true);
+                        setSelectedDayIndex(d.day_index);
+                        loadToday(d.day_index);
+                      }}
+                      className="flex items-center justify-between gap-3 rounded-2xl border border-white/[0.08] bg-white/[0.03] px-4 py-3 text-left transition hover:bg-white/[0.06] active:scale-[0.99]"
+                    >
+                      <div className="min-w-0">
+                        <div className="truncate text-sm font-bold text-white">{d.day_label}</div>
+                        <div className="mt-0.5 truncate text-[11px] text-neutral-400">
+                          {d.focus}
+                        </div>
+                      </div>
+                      <ChevronRight className="h-4 w-4 shrink-0 text-neutral-500" />
+                    </button>
+                  ))}
                 </div>
               </div>
-              <div className="rounded-2xl bg-black/45 p-3.5">
-                <div className="text-[#FF9F0A]">碳水（适当回调）</div>
-                <div className="mt-1 text-lg font-black text-[#FF9F0A]">
-                  {data.nutrition_plan.payload.rest_day.carbs_g}g
-                </div>
-              </div>
-              <div className="rounded-2xl bg-black/45 p-3.5">
-                <div className="text-[#CCFF00]">蛋白（保持足量）</div>
-                <div className="mt-1 text-lg font-black text-[#CCFF00]">
-                  {data.nutrition_plan.payload.rest_day.protein_g}g
-                </div>
-              </div>
-              <div className="rounded-2xl bg-black/45 p-3.5">
-                <div className="text-emerald-400">脂肪</div>
-                <div className="mt-1 text-lg font-black text-emerald-400">
-                  {data.nutrition_plan.payload.rest_day.fat_g}g
-                </div>
-              </div>
+            )}
+
+            <div className="mt-4 flex flex-wrap items-center gap-4 border-t border-white/[0.06] pt-3.5 text-xs text-neutral-400">
+              {onGoToSummary && (
+                <button
+                  type="button"
+                  onClick={onGoToSummary}
+                  className="inline-flex items-center gap-1 font-semibold text-neutral-200 hover:text-[#CCFF00]"
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                  <span>回摘要记晨间状态</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => onGoToPlans({ subTab: 'nutrition', macroMode: 'rest_day' })}
+                className="inline-flex items-center gap-1 font-semibold text-neutral-200 hover:text-[#CCFF00]"
+              >
+                <span>查看休息日饮食</span>
+                <ChevronRight className="h-3.5 w-3.5" />
+              </button>
             </div>
-          )}
-
-          <div className="mt-4 flex flex-wrap items-center gap-3 text-xs text-neutral-400">
-            <button
-              type="button"
-              onClick={() => onGoToPlans({ subTab: 'nutrition', macroMode: 'rest_day' })}
-              className="inline-flex items-center gap-1 font-semibold text-neutral-200 hover:text-[#CCFF00]"
-            >
-              <span>查看休息日三餐克重</span>
-              <ChevronRight className="h-3.5 w-3.5" />
-            </button>
-          </div>
-        </section>
+          </section>
+        </div>
       ) : (
         <>
+      {data.preview.is_today_rest_day && (
+        <div className="flex items-center justify-between gap-3 rounded-2xl border border-white/[0.08] bg-white/[0.03] px-4 py-2.5 text-xs">
+          <span className="font-semibold text-neutral-300">
+            今天原本是休息日 · 正在进行提前加练
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              setOverrideRestDay(false);
+              setSelectedDayIndex(undefined);
+              loadToday(undefined);
+            }}
+            className="inline-flex shrink-0 items-center gap-1 rounded-full border border-white/12 bg-white/[0.05] px-3 py-1 text-[11px] font-bold text-white transition hover:bg-white/10"
+          >
+            <ChevronLeft className="h-3 w-3" />
+            <span>返回选练</span>
+          </button>
+        </div>
+      )}
 
       {/* Minimal Today Summary Header */}
       <section className="apple-card overflow-hidden p-5 sm:p-6">

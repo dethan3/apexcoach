@@ -4,6 +4,8 @@ dev-dist/
 .env
 .env.local
 data/db/
+apps/web/public/knowledge-index.json
+apps/web/public/books/
 *.log
 .DS_Store
 coverage/

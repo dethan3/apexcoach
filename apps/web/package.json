@@ -4,7 +4,9 @@
   "type": "module",
   "private": true,
   "scripts": {
+    "predev": "node ../../scripts/export-static-knowledge.mjs",
     "dev": "vite",
+    "prebuild": "node ../../scripts/export-static-knowledge.mjs",
     "build": "tsc -p tsconfig.json --noEmit && vite build",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "preview": "vite preview"

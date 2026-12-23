@@ -16,8 +16,7 @@ interface Props {
     videos: number;
     concepts: number;
   } | null;
-  onLogin: () => void;
-  onRegister: () => void;
+  onStart: () => void;
   onExploreWiki: () => void;
 }
 
@@ -39,7 +38,7 @@ const STEPS = [
   },
 ];
 
-export function LandingView({ stats, onLogin, onRegister, onExploreWiki }: Props) {
+export function LandingView({ stats, onStart, onExploreWiki }: Props) {
   return (
     <div className="space-y-12 pb-10">
       {/* Hero: Editorial Left/Center Copy + Athletic Showcase Card */}
@@ -57,7 +56,7 @@ export function LandingView({ stats, onLogin, onRegister, onExploreWiki }: Props
 
           <div className="flex flex-wrap items-center justify-center gap-3 pt-1 lg:justify-start">
             <button
-              onClick={onRegister}
+              onClick={onStart}
               className="volt-btn inline-flex items-center gap-2 rounded-full px-7 py-3.5 text-sm font-black transition active:scale-95"
             >
               <span>开始 1 分钟初评</span>
@@ -300,18 +299,13 @@ export function LandingView({ stats, onLogin, onRegister, onExploreWiki }: Props
             完成 1 分钟评估，生成适合你器械与节奏的专属训练和饮食方案。
           </p>
         </div>
-        <div className="flex shrink-0 items-center gap-2.5">
+        <div className="flex shrink-0 items-center">
           <button
-            onClick={onRegister}
-            className="volt-btn rounded-full px-6 py-3 text-xs font-black"
+            onClick={onStart}
+            className="volt-btn inline-flex items-center gap-1.5 rounded-full px-7 py-3 text-xs font-black transition active:scale-95"
           >
-            免费开始
-          </button>
-          <button
-            onClick={onLogin}
-            className="rounded-full border border-white/15 px-5 py-3 text-xs font-bold text-white transition hover:bg-white/10"
-          >
-            已有账号登录
+            <span>快速开始</span>
+            <ArrowRight className="h-3.5 w-3.5" />
           </button>
         </div>
       </section>

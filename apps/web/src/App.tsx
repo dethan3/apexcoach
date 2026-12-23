@@ -1,36 +1,38 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  ArrowLeft,
+  Activity,
   ArrowRight,
   BookOpen,
   Calendar,
+  ChevronLeft,
   Dumbbell,
+  Fingerprint,
   Home,
-  KeyRound,
-  LogOut,
+  Lock,
   Moon,
   Sparkles,
   Sun,
-  TrendingUp,
   User,
   WifiOff,
 } from 'lucide-react';
-import { api, setUnauthorizedHandler, type AuthUser } from './api';
+import { api, type AuthUser } from './api';
 import { AccountSettingsModal } from './components/AccountSettingsModal';
+import { AppLockScreen } from './components/AppLockScreen';
 import { InstallPwaButton } from './components/InstallPwaButton';
-import { showToast, ToastHost } from './components/Toast';
-import { AuthModal } from './views/AuthView';
+import { ToastHost } from './components/Toast';
+import { getAppLockConfig } from './local/applock';
 import { CoachView } from './views/CoachView';
 import { LandingView } from './views/LandingView';
 import { MeView } from './views/MeView';
 import { PlansView } from './views/PlansView';
 import { ProfileView } from './views/ProfileView';
 import { ReviewsView } from './views/ReviewsView';
+import { SummaryView } from './views/SummaryView';
 import { TodayView } from './views/TodayView';
 import { WikiView } from './views/WikiView';
 
 type GuestTab = 'home' | 'wiki';
-type MemberTab = 'today' | 'plans' | 'coach' | 'reviews' | 'wiki' | 'profile' | 'me';
+type MemberTab = 'summary' | 'today' | 'plans' | 'coach' | 'reviews' | 'wiki' | 'profile' | 'me';
 
 const GUEST_NAV_ITEMS: Array<{
   id: GuestTab;
@@ -42,47 +44,43 @@ const GUEST_NAV_ITEMS: Array<{
 ];
 
 const BASE_MEMBER_NAV_ITEMS: Array<{
-  id: Exclude<MemberTab, 'profile' | 'me'>;
+  id: Exclude<MemberTab, 'profile' | 'me' | 'reviews'>;
   label: string;
   icon: typeof Dumbbell;
 }> = [
+  { id: 'summary', label: '摘要', icon: Activity },
   { id: 'today', label: '训练', icon: Dumbbell },
   { id: 'plans', label: '规划', icon: Calendar },
-  { id: 'reviews', label: '进度', icon: TrendingUp },
   { id: 'wiki', label: '百科', icon: BookOpen },
 ];
 
-const TAB_LABELS: Record<MemberTab, string> = {
-  today: '训练',
-  plans: '规划',
-  coach: '私教',
-  reviews: '进度',
-  wiki: '百科',
-  profile: '档案',
-  me: '我的',
-};
-
 export function App() {
   const [guestTab, setGuestTab] = useState<GuestTab>('home');
-  const [memberTab, setMemberTab] = useState<MemberTab>('today');
-  const [prevMemberTab, setPrevMemberTab] = useState<MemberTab>('me');
+  const [memberTab, setMemberTab] = useState<MemberTab>('summary');
+  const [prevMemberTab, setPrevMemberTab] = useState<MemberTab>('summary');
   const [plansIntent, setPlansIntent] = useState<{
     subTab?: 'training' | 'nutrition';
     macroMode?: 'training_day' | 'rest_day';
     nonce: number;
   }>({ nonce: 0 });
+  const [todayIntent, setTodayIntent] = useState<{
+    overrideRest?: boolean;
+    dayIndex?: number;
+    nonce: number;
+  }>({ nonce: 0 });
   const isPoppingHistoryRef = useRef(false);
+
   const [health, setHealth] = useState<Awaited<ReturnType<typeof api.getHealth>> | null>(null);
   const [online, setOnline] = useState<boolean>(navigator.onLine);
-  const [authChecking, setAuthChecking] = useState(true);
-  const [authUser, setAuthUser] = useState<AuthUser | null>(null);
+  const [booting, setBooting] = useState(true);
+  const [localUser, setLocalUser] = useState<AuthUser | null>(null);
+  const [enteredApp, setEnteredApp] = useState<boolean>(false);
+  const [locked, setLocked] = useState<boolean>(() => getAppLockConfig().enabled);
   const [hasProfile, setHasProfile] = useState<boolean | null>(null);
-  const [inviteCodeRequired, setInviteCodeRequired] = useState(false);
-  const [authModalOpen, setAuthModalOpen] = useState(false);
-  const [authModalMode, setAuthModalMode] = useState<'login' | 'register'>('login');
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [accountSettingsOpen, setAccountSettingsOpen] = useState(false);
-  const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
+  const [scrollMode, setScrollMode] = useState<'top' | 'compact' | 'hidden'>('top');
+  const lastScrollYRef = useRef(0);
   const accountMenuRef = useRef<HTMLDivElement | null>(null);
   const [theme, setTheme] = useState<'dark' | 'light'>(() => {
     try {
@@ -122,65 +120,63 @@ export function App() {
   }
 
   useEffect(() => {
-    setUnauthorizedHandler(() => {
-      setAuthUser(null);
-      setGuestTab('home');
-      setAuthModalMode('login');
-      setAuthModalOpen(true);
-    });
-
-    api
-      .authMe()
-      .then((res) => {
-        setInviteCodeRequired(res.invite_code_required);
-        setAuthUser(res.authenticated && res.user ? res.user : null);
-      })
-      .catch(() => {
-        setAuthUser(null);
+    Promise.all([api.authMe(), api.listProfiles(), api.getHealth().catch(() => null)])
+      .then(([me, profRes, h]) => {
+        setLocalUser(me.user);
+        const profileExists = profRes.profiles.length > 0;
+        setHasProfile(profileExists);
+        // Profiled users automatically land straight in the training workspace;
+        // unprofiled users start on the Landing page until they tap Quick Start.
+        setEnteredApp(profileExists);
+        if (h) setHealth(h);
       })
       .finally(() => {
-        setAuthChecking(false);
+        setBooting(false);
       });
 
-    api.getHealth().then(setHealth).catch(() => {});
     const onOnline = () => setOnline(true);
     const onOffline = () => setOnline(false);
     window.addEventListener('online', onOnline);
     window.addEventListener('offline', onOffline);
     return () => {
-      setUnauthorizedHandler(null);
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
     };
   }, []);
 
-  useEffect(() => {
-    if (!authUser) {
-      setHasProfile(null);
-      return;
-    }
-    let cancelled = false;
-    api
-      .listProfiles()
-      .then((res) => {
-        if (!cancelled) {
-          setHasProfile(res.profiles.length > 0);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setHasProfile(null);
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [authUser?.user_id]);
-
   // Scroll to top on tab switch & sync browser/mobile back-gesture history
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
-  }, [memberTab, guestTab]);
+    setScrollMode('top');
+    lastScrollYRef.current = 0;
+  }, [memberTab, guestTab, enteredApp]);
+
+  // 3-stage iOS mobile header choreography:
+  // top (<28px): large left title -> compact (28-160px): centered Liquid Glass title -> deep scroll down (>160px): auto-hide; scroll up restores compact
+  useEffect(() => {
+    let rafId = 0;
+    const onScroll = () => {
+      if (rafId) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = 0;
+        const y = window.scrollY;
+        const prev = lastScrollYRef.current;
+        lastScrollYRef.current = y;
+        if (y < 28) {
+          setScrollMode('top');
+        } else if (y > 160 && y > prev + 4) {
+          setScrollMode('hidden');
+        } else if (y < prev - 4 || y <= 160) {
+          setScrollMode('compact');
+        }
+      });
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      if (rafId) window.cancelAnimationFrame(rafId);
+    };
+  }, []);
 
   useEffect(() => {
     function handlePopState(e: PopStateEvent) {
@@ -197,9 +193,25 @@ export function App() {
     return () => window.removeEventListener('popstate', handlePopState);
   }, []);
 
+  function enterApp(initialTab: MemberTab = 'summary') {
+    setEnteredApp(true);
+    setMemberTab(initialTab);
+  }
+
+  function backToLanding() {
+    setAccountMenuOpen(false);
+    setEnteredApp(false);
+    setGuestTab('home');
+  }
+
   function navigateMember(
     next: MemberTab,
-    opts?: { plansSubTab?: 'training' | 'nutrition'; plansMacroMode?: 'training_day' | 'rest_day' },
+    opts?: {
+      plansSubTab?: 'training' | 'nutrition';
+      plansMacroMode?: 'training_day' | 'rest_day';
+      todayOverrideRest?: boolean;
+      todayDayIndex?: number;
+    },
   ) {
     if (opts?.plansSubTab || opts?.plansMacroMode) {
       setPlansIntent((p) => ({
@@ -208,8 +220,19 @@ export function App() {
         nonce: p.nonce + 1,
       }));
     }
+    if (opts?.todayOverrideRest || opts?.todayDayIndex !== undefined) {
+      setTodayIntent((p) => ({
+        overrideRest: opts.todayOverrideRest,
+        dayIndex: opts.todayDayIndex,
+        nonce: p.nonce + 1,
+      }));
+    }
     if (next !== memberTab) {
-      if (next === 'profile' || next === 'wiki') {
+      const isSub = (t: MemberTab) =>
+        t === 'me' || t === 'profile' || t === 'wiki' || t === 'reviews';
+      if (next === 'me' || next === 'reviews') {
+        setPrevMemberTab(isSub(memberTab) ? 'summary' : memberTab);
+      } else if (next === 'profile' || next === 'wiki') {
         setPrevMemberTab(memberTab === 'profile' || memberTab === 'wiki' ? 'me' : memberTab);
       }
       if (!isPoppingHistoryRef.current) {
@@ -236,29 +259,7 @@ export function App() {
     }
   }
 
-  function openAuth(mode: 'login' | 'register') {
-    setAuthModalMode(mode);
-    setAuthModalOpen(true);
-  }
-
-  function requestLogout() {
-    setAccountMenuOpen(false);
-    setLogoutConfirmOpen(true);
-  }
-
-  async function handleConfirmLogout() {
-    setLogoutConfirmOpen(false);
-    try {
-      await api.authLogout();
-    } finally {
-      setAuthUser(null);
-      setGuestTab('home');
-      setMemberTab('today');
-      showToast('已退出登录', 'info');
-    }
-  }
-
-  if (authChecking) {
+  if (booting) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center bg-black text-white">
         <img
@@ -276,52 +277,156 @@ export function App() {
     );
   }
 
-  const avatarInitial = authUser
-    ? (authUser.display_name || authUser.username).slice(0, 1).toUpperCase()
-    : '';
+  const lockCfg = getAppLockConfig();
+  if (locked && lockCfg.enabled) {
+    return <AppLockScreen config={lockCfg} onUnlocked={() => setLocked(false)} />;
+  }
+
+  const isActiveWorkspace = enteredApp && localUser != null;
+  const isMobileSubpage =
+    isActiveWorkspace &&
+    (memberTab === 'me' ||
+      memberTab === 'profile' ||
+      memberTab === 'wiki' ||
+      memberTab === 'reviews');
+  const avatarInitial = localUser
+    ? (localUser.display_name || localUser.username).slice(0, 1).toUpperCase()
+    : 'A';
 
   const llmEnabled = Boolean(health?.llm_configured);
   const memberNavItems: Array<{
-    id: Exclude<MemberTab, 'profile' | 'me'>;
+    id: Exclude<MemberTab, 'profile' | 'me' | 'reviews'>;
     label: string;
     icon: typeof Dumbbell;
   }> = llmEnabled
     ? [
         BASE_MEMBER_NAV_ITEMS[0]!,
         BASE_MEMBER_NAV_ITEMS[1]!,
-        { id: 'coach', label: '私教', icon: Sparkles },
         BASE_MEMBER_NAV_ITEMS[2]!,
+        { id: 'coach', label: '私教', icon: Sparkles },
         BASE_MEMBER_NAV_ITEMS[3]!,
       ]
     : BASE_MEMBER_NAV_ITEMS;
 
+  // Apple Health / Fitness style: 3 core bottom tabs (Summary | Workout | Plan), Me in top-right avatar
   const mobileMemberNavItems: Array<{
-    id: Exclude<MemberTab, 'profile' | 'wiki'>;
+    id: Exclude<MemberTab, 'profile' | 'wiki' | 'me' | 'reviews'>;
     label: string;
     icon: typeof Dumbbell;
   }> = llmEnabled
     ? [
+        { id: 'summary', label: '摘要', icon: Activity },
         { id: 'today', label: '训练', icon: Dumbbell },
         { id: 'plans', label: '规划', icon: Calendar },
         { id: 'coach', label: '私教', icon: Sparkles },
-        { id: 'reviews', label: '进度', icon: TrendingUp },
-        { id: 'me', label: '我的', icon: User },
       ]
     : [
+        { id: 'summary', label: '摘要', icon: Activity },
         { id: 'today', label: '训练', icon: Dumbbell },
         { id: 'plans', label: '规划', icon: Calendar },
-        { id: 'reviews', label: '进度', icon: TrendingUp },
-        { id: 'me', label: '我的', icon: User },
       ];
+
+  const mobilePageTitle =
+    memberTab === 'summary'
+      ? '摘要'
+      : memberTab === 'today'
+        ? '训练'
+        : memberTab === 'plans'
+          ? '规划'
+          : memberTab === 'coach'
+            ? '私教'
+            : memberTab === 'reviews'
+              ? '历史与复盘'
+              : memberTab === 'me'
+                ? '我的'
+                : memberTab === 'profile'
+                  ? '训练档案'
+                  : '动作百科';
 
   return (
     <div className="min-h-screen bg-black text-white">
-      {/* Minimal Top Bar */}
-      <header className="sticky top-0 z-30 border-b border-white/[0.06] bg-black/80 backdrop-blur-2xl">
-        <div className="mx-auto flex max-w-5xl items-center justify-between px-4 py-3 sm:px-6">
+      {/* Top Bar: iPhone Dynamic Island safe-pt + iOS Collapsing/Auto-Hide Header on mobile + Liquid Glass on desktop */}
+      <header
+        className={`safe-pt sticky top-0 z-30 transition-all duration-300 ease-out md:translate-y-0 md:opacity-100 ${
+          isActiveWorkspace && !isMobileSubpage
+            ? scrollMode === 'hidden'
+              ? '-translate-y-full opacity-0 md:liquid-glass-header'
+              : scrollMode === 'compact'
+                ? 'liquid-glass-header'
+                : 'border-b border-transparent bg-transparent md:liquid-glass-header'
+            : 'liquid-glass-header'
+        }`}
+      >
+        {/* Mobile Native Subpage Nav Bar (Me / Profile / Wiki) */}
+        {isMobileSubpage && (
+          <div className="flex h-12 items-center justify-between px-2 pt-0.5 md:hidden">
+            <button
+              type="button"
+              onClick={() => navigateMember(prevMemberTab)}
+              aria-label="返回"
+              className="flex h-10 w-10 items-center justify-center rounded-full text-white transition active:scale-90 active:bg-white/10"
+            >
+              <ChevronLeft className="h-6 w-6" />
+            </button>
+            <div className="text-[15px] font-extrabold tracking-tight text-white">
+              {mobilePageTitle}
+            </div>
+            <div className="h-10 w-10" />
+          </div>
+        )}
+
+        {/* Mobile Native Main Workspace Header (Large Left Title -> Centered Title -> Auto-Hide + Top-Right Avatar) */}
+        {isActiveWorkspace && !isMobileSubpage && (
+          <div className="relative flex h-14 items-center justify-between px-4 md:hidden">
+            {/* Stage 1: Large Left Title at scroll top */}
+            <div
+              className={`flex items-center gap-2 transition-all duration-200 ${
+                scrollMode === 'top'
+                  ? 'translate-y-0 opacity-100'
+                  : 'pointer-events-none -translate-y-1 opacity-0'
+              }`}
+            >
+              <h1 className="text-2xl font-black tracking-tight text-white">{mobilePageTitle}</h1>
+              {!online && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-400/15 px-2 py-0.5 text-[10px] font-bold text-emerald-400">
+                  <WifiOff className="h-3 w-3" />
+                  <span>离线</span>
+                </span>
+              )}
+            </div>
+
+            {/* Stage 2: Compact Centered Title on scroll */}
+            <div
+              className={`pointer-events-none absolute inset-x-14 text-center text-[15px] font-extrabold tracking-tight text-white transition-all duration-200 ${
+                scrollMode === 'compact'
+                  ? 'translate-y-0 opacity-100'
+                  : 'translate-y-1.5 opacity-0'
+              }`}
+            >
+              {mobilePageTitle}
+            </div>
+
+            {/* Top-Right Profile Avatar (Apple Fitness / Health style) */}
+            <button
+              type="button"
+              onClick={() => navigateMember('me')}
+              aria-label="个人中心"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#CCFF00] text-xs font-black text-black shadow-md shadow-[#CCFF00]/20 transition active:scale-90"
+            >
+              {avatarInitial}
+            </button>
+          </div>
+        )}
+
+        {/* Desktop Header + Mobile Guest Landing Header */}
+        <div
+          className={`mx-auto max-w-5xl items-center justify-between px-4 py-3.5 sm:px-6 ${
+            isActiveWorkspace ? 'hidden md:flex' : 'flex'
+          }`}
+        >
           <button
             type="button"
-            onClick={() => (authUser ? navigateMember('today') : navigateGuest('home'))}
+            onClick={() => (isActiveWorkspace ? navigateMember('summary') : navigateGuest('home'))}
             className="flex shrink-0 items-center gap-2.5 text-left"
           >
             <img src="/pwa-icon.svg?v=2" alt="ApexCoach" className="h-8 w-8 rounded-xl" />
@@ -331,11 +436,11 @@ export function App() {
               </span>
               {!online && (
                 <span
-                  title="当前离线"
-                  className="inline-flex items-center gap-1 rounded-full bg-[#FF9F0A]/15 px-2 py-0.5 text-[10px] font-bold text-[#FF9F0A]"
+                  title="当前离线（本地数据仍可正常使用）"
+                  className="inline-flex items-center gap-1 rounded-full bg-emerald-400/15 px-2 py-0.5 text-[10px] font-bold text-emerald-400"
                 >
                   <WifiOff className="h-3 w-3" />
-                  <span>离线</span>
+                  <span>离线可用</span>
                 </span>
               )}
             </div>
@@ -343,7 +448,7 @@ export function App() {
 
           {/* Desktop Pill Navigation */}
           <nav className="hidden items-center gap-1 rounded-full bg-[#1C1C1E] p-1 md:flex">
-            {authUser
+            {isActiveWorkspace
               ? memberNavItems.map((item) => {
                   const Icon = item.icon;
                   const active = memberTab === item.id;
@@ -389,13 +494,13 @@ export function App() {
             >
               {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
             </button>
-            {authUser ? (
+            {isActiveWorkspace && localUser ? (
               <div className="relative" ref={accountMenuRef}>
                 <button
                   type="button"
                   onClick={() => setAccountMenuOpen((v) => !v)}
-                  aria-label="账号菜单"
-                  title={authUser.display_name}
+                  aria-label="个人菜单"
+                  title={localUser.display_name}
                   className={`flex h-9 w-9 items-center justify-center rounded-full text-xs font-black transition ${
                     accountMenuOpen || memberTab === 'profile'
                       ? 'bg-[#CCFF00] text-black ring-2 ring-[#CCFF00]/40'
@@ -406,17 +511,28 @@ export function App() {
                 </button>
 
                 {accountMenuOpen && (
-                  <div className="apple-card absolute right-0 mt-2 w-52 overflow-hidden p-1.5 shadow-2xl">
+                  <div className="apple-card absolute right-0 mt-2 w-56 overflow-hidden p-1.5 shadow-2xl">
                     <div className="border-b border-white/[0.08] px-3 py-2.5">
                       <div className="truncate text-sm font-bold text-white">
-                        {authUser.display_name}
+                        {localUser.display_name}
                       </div>
                       <div className="truncate text-[11px] text-neutral-400">
-                        @{authUser.username}
+                        本机离线存储 · 隐私保护
                       </div>
                     </div>
 
                     <div className="py-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAccountMenuOpen(false);
+                          navigateMember('me');
+                        }}
+                        className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-semibold text-neutral-200 transition hover:bg-white/[0.08]"
+                      >
+                        <Activity className="h-3.5 w-3.5 text-neutral-400" />
+                        <span>个人中心与训练足迹</span>
+                      </button>
                       <button
                         type="button"
                         onClick={() => {
@@ -436,40 +552,45 @@ export function App() {
                         }}
                         className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-semibold text-neutral-200 transition hover:bg-white/[0.08]"
                       >
-                        <KeyRound className="h-3.5 w-3.5 text-neutral-400" />
-                        <span>账号与密码</span>
+                        <Fingerprint className="h-3.5 w-3.5 text-neutral-400" />
+                        <span>安全锁与数据备份</span>
                       </button>
                       <InstallPwaButton variant="menu" />
                     </div>
 
                     <div className="border-t border-white/[0.08] pt-1">
+                      {lockCfg.enabled && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAccountMenuOpen(false);
+                            setLocked(true);
+                          }}
+                          className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-semibold text-neutral-300 transition hover:bg-white/[0.08] hover:text-white"
+                        >
+                          <Lock className="h-3.5 w-3.5" />
+                          <span>立即锁定</span>
+                        </button>
+                      )}
                       <button
                         type="button"
-                        onClick={requestLogout}
+                        onClick={backToLanding}
                         className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-semibold text-neutral-400 transition hover:bg-white/[0.08] hover:text-white"
                       >
-                        <LogOut className="h-3.5 w-3.5" />
-                        <span>退出登录</span>
+                        <Home className="h-3.5 w-3.5" />
+                        <span>查看介绍页</span>
                       </button>
                     </div>
                   </div>
                 )}
               </div>
             ) : (
-              <>
-                <button
-                  onClick={() => openAuth('login')}
-                  className="rounded-full bg-white/[0.08] px-3.5 py-1.5 text-xs font-bold text-white transition hover:bg-white/15"
-                >
-                  登录
-                </button>
-                <button
-                  onClick={() => openAuth('register')}
-                  className="volt-btn rounded-full px-3.5 py-1.5 text-xs font-black"
-                >
-                  注册
-                </button>
-              </>
+              <button
+                onClick={() => enterApp(hasProfile ? 'summary' : 'profile')}
+                className="volt-btn rounded-full px-4 py-1.5 text-xs font-black"
+              >
+                {hasProfile ? '进入应用' : '快速开始'}
+              </button>
             )}
           </div>
 
@@ -488,8 +609,13 @@ export function App() {
       </header>
 
       {/* Main Content */}
-      <main className="mx-auto max-w-5xl overflow-x-hidden px-4 py-6 pb-28 sm:px-6 md:py-8 md:pb-20">
-        {authUser ? (
+      <main
+        key={isActiveWorkspace ? `m-${memberTab}` : `g-${guestTab}`}
+        className={`page-enter mx-auto max-w-5xl overflow-x-hidden px-4 sm:px-6 md:py-8 md:pb-20 ${
+          isMobileSubpage ? 'py-4 pb-12' : 'py-5 pb-32'
+        }`}
+      >
+        {isActiveWorkspace && localUser ? (
           <>
             {hasProfile === false && memberTab !== 'profile' && (
               <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#CCFF00]/25 bg-[#CCFF00]/[0.06] px-4 py-3">
@@ -512,10 +638,31 @@ export function App() {
                 </button>
               </div>
             )}
+            {memberTab === 'summary' && (
+              <SummaryView
+                userId={localUser.user_id}
+                onStartWorkout={(opts) =>
+                  navigateMember('today', {
+                    todayOverrideRest: opts?.overrideRest,
+                    todayDayIndex: opts?.dayIndex,
+                  })
+                }
+                onGoToPlans={(opts) =>
+                  navigateMember('plans', {
+                    plansSubTab: opts?.subTab,
+                    plansMacroMode: opts?.macroMode,
+                  })
+                }
+                onGoToReviews={() => navigateMember('reviews')}
+                onGoToProfile={() => navigateMember('profile')}
+              />
+            )}
             {memberTab === 'today' && (
               <TodayView
-                userId={authUser.user_id}
+                userId={localUser.user_id}
+                intent={todayIntent}
                 onGoToProfile={() => navigateMember('profile')}
+                onGoToSummary={() => navigateMember('summary')}
                 onGoToPlans={(opts) =>
                   navigateMember('plans', {
                     plansSubTab: opts?.subTab,
@@ -526,56 +673,38 @@ export function App() {
             )}
             {memberTab === 'plans' && (
               <PlansView
-                userId={authUser.user_id}
+                userId={localUser.user_id}
                 initialSubTab={plansIntent.subTab}
                 initialMacroMode={plansIntent.macroMode}
                 intentNonce={plansIntent.nonce}
                 onGoToProfile={() => navigateMember('profile')}
               />
             )}
-            {memberTab === 'coach' && llmEnabled && <CoachView userId={authUser.user_id} />}
-            {memberTab === 'reviews' && <ReviewsView userId={authUser.user_id} />}
-            {memberTab === 'wiki' && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => navigateMember(prevMemberTab)}
-                  className="mb-3 inline-flex items-center gap-1 text-xs font-bold text-neutral-400 hover:text-white md:hidden"
-                >
-                  <ArrowLeft className="h-3.5 w-3.5" />
-                  <span>返回{TAB_LABELS[prevMemberTab]}</span>
-                </button>
-                <WikiView />
-              </>
-            )}
+            {memberTab === 'coach' && llmEnabled && <CoachView userId={localUser.user_id} />}
+            {memberTab === 'reviews' && <ReviewsView userId={localUser.user_id} />}
+            {memberTab === 'wiki' && <WikiView />}
             {memberTab === 'profile' && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => navigateMember(prevMemberTab)}
-                  className="mb-3 inline-flex items-center gap-1 text-xs font-bold text-neutral-400 hover:text-white md:hidden"
-                >
-                  <ArrowLeft className="h-3.5 w-3.5" />
-                  <span>返回{TAB_LABELS[prevMemberTab]}</span>
-                </button>
-                <ProfileView
-                  userId={authUser.user_id}
-                  defaultDisplayName={authUser.display_name}
-                  onProfileReady={() => {
-                    setHasProfile(true);
-                    navigateMember('plans', { plansSubTab: 'training' });
-                  }}
-                />
-              </>
+              <ProfileView
+                userId={localUser.user_id}
+                defaultDisplayName={localUser.display_name}
+                onProfileReady={() => {
+                  setHasProfile(true);
+                  api.authMe().then((me) => setLocalUser(me.user)).catch(() => {});
+                  navigateMember('plans', { plansSubTab: 'training' });
+                }}
+              />
             )}
             {memberTab === 'me' && (
               <MeView
-                user={authUser}
+                user={localUser}
                 hasProfile={hasProfile}
+                theme={theme}
+                onSetTheme={(t) => setTheme(t)}
                 onGoToProfile={() => navigateMember('profile')}
                 onGoToWiki={() => navigateMember('wiki')}
                 onOpenAccountSettings={() => setAccountSettingsOpen(true)}
-                onRequestLogout={requestLogout}
+                onLockNow={() => setLocked(true)}
+                onBackToLanding={backToLanding}
               />
             )}
           </>
@@ -584,8 +713,7 @@ export function App() {
             {guestTab === 'home' && (
               <LandingView
                 stats={health?.stats}
-                onLogin={() => openAuth('login')}
-                onRegister={() => openAuth('register')}
+                onStart={() => enterApp(hasProfile ? 'summary' : 'profile')}
                 onExploreWiki={() => navigateGuest('wiki')}
               />
             )}
@@ -594,109 +722,74 @@ export function App() {
         )}
       </main>
 
-      {/* Mobile Bottom Tab Bar */}
-      <nav className="fixed inset-x-0 bottom-0 z-30 border-t border-white/[0.08] bg-black/85 backdrop-blur-2xl safe-pb md:hidden">
-        {authUser ? (
-          <div className={`grid px-2 pt-2 ${llmEnabled ? 'grid-cols-5' : 'grid-cols-4'}`}>
-            {mobileMemberNavItems.map((item) => {
-              const Icon = item.icon;
-              const active =
-                memberTab === item.id ||
-                (item.id === 'me' && (memberTab === 'profile' || memberTab === 'wiki'));
-              return (
+      {/* Mobile Floating Liquid Glass Dock (Compact, neutral translucent glass, hidden on pushed subpages) */}
+      {!isMobileSubpage && (
+        <div className="pointer-events-none fixed inset-x-0 bottom-0 z-30 flex justify-center px-6 safe-pb-dock md:hidden">
+          <nav className="liquid-glass-dock pointer-events-auto w-full max-w-[256px] rounded-full p-1">
+            {isActiveWorkspace ? (
+              <div className={`grid gap-0.5 ${llmEnabled ? 'grid-cols-4' : 'grid-cols-3'}`}>
+                {mobileMemberNavItems.map((item) => {
+                  const Icon = item.icon;
+                  const active = memberTab === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      onClick={() => navigateMember(item.id)}
+                      className={`flex flex-col items-center justify-center gap-0.5 rounded-full py-1.5 transition-all duration-200 active:scale-90 ${
+                        active
+                          ? 'liquid-glass-pill text-white'
+                          : 'text-neutral-400 hover:text-white'
+                      }`}
+                    >
+                      <Icon className={`h-[17px] w-[17px] ${active ? 'stroke-[2.3]' : 'stroke-[1.7]'}`} />
+                      <span className="text-[10px] font-bold tracking-tight">{item.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="grid grid-cols-3 gap-0.5">
+                {GUEST_NAV_ITEMS.map((item) => {
+                  const Icon = item.icon;
+                  const active = guestTab === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      onClick={() => navigateGuest(item.id)}
+                      className={`flex flex-col items-center justify-center gap-0.5 rounded-full py-1.5 transition-all duration-200 active:scale-90 ${
+                        active
+                          ? 'liquid-glass-pill text-white'
+                          : 'text-neutral-400 hover:text-white'
+                      }`}
+                    >
+                      <Icon className={`h-[17px] w-[17px] ${active ? 'stroke-[2.3]' : 'stroke-[1.7]'}`} />
+                      <span className="text-[10px] font-bold tracking-tight">{item.label}</span>
+                    </button>
+                  );
+                })}
                 <button
-                  key={item.id}
-                  onClick={() => navigateMember(item.id)}
-                  className={`flex flex-col items-center gap-1 py-1 transition active:scale-90 ${
-                    active ? 'text-[#CCFF00]' : 'text-neutral-500'
-                  }`}
+                  type="button"
+                  onClick={() => enterApp(hasProfile ? 'summary' : 'profile')}
+                  className="flex flex-col items-center justify-center gap-0.5 rounded-full py-1.5 text-neutral-400 transition-all duration-200 active:scale-90 hover:text-white"
                 >
-                  <Icon className={`h-5 w-5 ${active ? 'stroke-[2.5]' : 'stroke-[1.7]'}`} />
-                  <span className="text-[10px] font-bold tracking-tight">{item.label}</span>
+                  <User className="h-[17px] w-[17px] stroke-[1.7]" />
+                  <span className="text-[10px] font-bold tracking-tight">我的</span>
                 </button>
-              );
-            })}
-          </div>
-        ) : (
-          <div className="grid grid-cols-3 px-4 pt-2">
-            {GUEST_NAV_ITEMS.map((item) => {
-              const Icon = item.icon;
-              const active = guestTab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  onClick={() => navigateGuest(item.id)}
-                  className={`flex flex-col items-center gap-1 py-1 transition active:scale-90 ${
-                    active ? 'text-[#CCFF00]' : 'text-neutral-500'
-                  }`}
-                >
-                  <Icon className={`h-5 w-5 ${active ? 'stroke-[2.5]' : 'stroke-[1.7]'}`} />
-                  <span className="text-[10px] font-bold tracking-tight">{item.label}</span>
-                </button>
-              );
-            })}
-            <button
-              type="button"
-              onClick={() => openAuth('login')}
-              className="flex flex-col items-center gap-1 py-1 text-neutral-500 transition active:scale-90 hover:text-white"
-            >
-              <User className="h-5 w-5 stroke-[1.7]" />
-              <span className="text-[10px] font-bold tracking-tight">我的</span>
-            </button>
-          </div>
-        )}
-      </nav>
-
-      {authUser && (
-        <AccountSettingsModal
-          open={accountSettingsOpen}
-          user={authUser}
-          onClose={() => setAccountSettingsOpen(false)}
-          onUserUpdated={(updated) => setAuthUser(updated)}
-        />
+              </div>
+            )}
+          </nav>
+        </div>
       )}
 
-      <AuthModal
-        open={authModalOpen}
-        initialMode={authModalMode}
-        inviteCodeRequired={inviteCodeRequired}
-        onClose={() => setAuthModalOpen(false)}
-        onAuthenticated={(user) => {
-          setAuthUser(user);
-          setMemberTab('today');
-        }}
-      />
-      {logoutConfirmOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/75 p-4 backdrop-blur-md sm:items-center"
-          onClick={() => setLogoutConfirmOpen(false)}
-        >
-          <div
-            className="apple-card w-full max-w-xs p-6 shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <h3 className="text-base font-extrabold text-white">确认退出登录？</h3>
-            <p className="mt-2 text-xs leading-relaxed text-neutral-400">
-              已保存的课表与历史记录不会丢失；若当前训练页有尚未提交的组数，请先提交后再退出。
-            </p>
-            <div className="mt-5 grid grid-cols-2 gap-2.5">
-              <button
-                type="button"
-                onClick={() => setLogoutConfirmOpen(false)}
-                className="rounded-full border border-white/15 py-2.5 text-xs font-bold text-white hover:bg-white/10"
-              >
-                取消
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmLogout}
-                className="rounded-full bg-[#FA114F] py-2.5 text-xs font-bold text-white hover:opacity-90"
-              >
-                确认退出
-              </button>
-            </div>
-          </div>
-        </div>
+      {localUser && (
+        <AccountSettingsModal
+          open={accountSettingsOpen}
+          user={localUser}
+          onClose={() => setAccountSettingsOpen(false)}
+          onUserUpdated={(updated) => setLocalUser(updated)}
+          onLockNow={() => setLocked(true)}
+          onDataRestored={() => window.location.reload()}
+        />
       )}
 
       <ToastHost />
