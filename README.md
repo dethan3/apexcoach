@@ -43,12 +43,15 @@ pnpm build
 
 ---
 
-## 部署到 Cloudflare Pages
+## 部署到 Cloudflare（Workers Static Assets / Pages）
 
-1. 登录 [Cloudflare Dashboard](https://dash.cloudflare.com/) → **Workers & Pages** → **Create** → **Pages** → **Connect to Git**，选择本仓库（`main` 分支）。
+项目根目录已内置 `wrangler.jsonc`，可直接通过新版 Cloudflare **Workers & Pages** 导入 Git 仓库一键部署（免费、全球 CDN、自带 HTTPS）：
+
+1. 登录 [Cloudflare Dashboard](https://dash.cloudflare.com/) → **Workers & Pages** → **Create** → 导入本仓库（`main` 分支）。
 2. 填写构建配置：
    - **Build command**：`pnpm install && pnpm build`
-   - **Build output directory**：`apps/web/dist`
+   - **Deploy command**：保持默认 `npx wrangler deploy`
+   - **API Token**：保持默认自动生成的即可
 3. 在 **Environment variables** 中添加：
    - `NODE_VERSION` = `22`
 4. 点击 **Save and Deploy**。部署完成后即可获得自带 HTTPS 的访问域名，在 iPhone Safari / Android Chrome 中点击「添加到主屏幕」即可作为离线 PWA 使用。
