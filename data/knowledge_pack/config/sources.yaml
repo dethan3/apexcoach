@@ -40,8 +40,8 @@ sources:
     authority_weight: 1.0
     date_range:
       start: "2025-10-25"
-      end: "2026-08-31"
-    item_count: 5
+      end: "2026-12-23"
+    item_count: 6
     paths:
       manifest: "sources/bilibili_tanchengyi/manifest.jsonl"
       subtitles_dir: "sources/bilibili_tanchengyi/01_subtitles"

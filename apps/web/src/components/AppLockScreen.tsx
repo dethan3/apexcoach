@@ -50,9 +50,9 @@ export function AppLockScreen({ config, onUnlocked }: Props) {
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-black px-6 text-white">
+    <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-canvas px-6 text-fg">
       <div className="apple-card w-full max-w-xs space-y-5 p-7 text-center shadow-2xl">
-        <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#CCFF00]/15 text-[#CCFF00]">
+        <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#CCFF00]/15 text-accent">
           {config.webauthnCredId ? (
             <Fingerprint className="h-7 w-7" />
           ) : (
@@ -60,8 +60,8 @@ export function AppLockScreen({ config, onUnlocked }: Props) {
           )}
         </div>
         <div>
-          <h2 className="text-lg font-black text-white">ApexCoach 已锁定</h2>
-          <p className="mt-1 text-xs text-neutral-400">验证身份后继续查看你的训练与身体数据</p>
+          <h2 className="text-lg font-black text-fg">ApexCoach 已锁定</h2>
+          <p className="mt-1 text-xs text-muted">验证身份后继续查看你的训练与身体数据</p>
         </div>
 
         {config.webauthnCredId && (
@@ -84,13 +84,13 @@ export function AppLockScreen({ config, onUnlocked }: Props) {
             value={pin}
             onChange={(e) => setPin(e.target.value)}
             placeholder="输入 4 位备用解锁码"
-            className="h-11 w-full rounded-2xl border border-white/10 bg-white/[0.04] px-4 text-center text-base font-extrabold tracking-[0.35em] text-white outline-none focus:border-[#CCFF00]"
+            className="h-11 w-full rounded-2xl border border-contrast/10 bg-contrast/[0.04] px-4 text-center text-base font-extrabold tracking-[0.35em] text-fg outline-none focus:border-accent"
           />
-          {error && <div className="text-xs font-medium text-[#FA114F]">{error}</div>}
+          {error && <div className="text-xs font-medium text-danger">{error}</div>}
           <button
             type="submit"
             disabled={pin.length < 4}
-            className="w-full rounded-full border border-white/15 py-2.5 text-xs font-bold text-white transition hover:bg-white/10 disabled:opacity-40"
+            className="w-full rounded-full border border-contrast/15 py-2.5 text-xs font-bold text-fg transition hover:bg-contrast/10 disabled:opacity-40"
           >
             使用解锁码进入
           </button>

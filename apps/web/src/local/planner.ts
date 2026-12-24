@@ -1003,6 +1003,9 @@ export function buildLocalNutritionPlan(
   existingCount: number,
   options?: { weeklyTrainingHours?: number; bodyType?: BodyType },
 ): NutritionPlanRecord {
+  if (profile.weight_kg == null && profile.sex !== 'male' && profile.sex !== 'female') {
+    throw new Error('请先填写当前体重，再生成饮食方案');
+  }
   const weightKg = profile.weight_kg ?? (profile.sex === 'male' ? 75 : 58);
   const payload = calculateNutritionPlan({
     sex: profile.sex,

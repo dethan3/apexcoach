@@ -17,6 +17,7 @@ export default defineConfig({
         theme_color: '#000000',
         background_color: '#000000',
         display: 'standalone',
+        display_override: ['fullscreen'],
         orientation: 'portrait-primary',
         start_url: '/',
         scope: '/',
@@ -37,11 +38,11 @@ export default defineConfig({
         ],
       },
       workbox: {
-        globPatterns: ['**/*.{js,css,html,svg,png,ico,woff2}'],
+        globPatterns: ['**/*.{js,css,html,svg,png,webp,ico,woff2}', 'knowledge-index.json'],
         runtimeCaching: [
           {
             urlPattern: ({ url }) =>
-              url.pathname === '/knowledge-index.json' || url.pathname.startsWith('/books/'),
+              url.pathname.startsWith('/books/'),
             handler: 'StaleWhileRevalidate',
             options: {
               cacheName: 'apexcoach-knowledge-cache',

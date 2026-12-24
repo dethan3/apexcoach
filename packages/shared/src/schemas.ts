@@ -286,10 +286,12 @@ export interface ClaimRecord {
 
 // ===== User Profile & 10-Day Check-in Logs =====
 
+export type ProfileSex = 'male' | 'female' | 'private' | 'unspecified';
+
 export interface UserProfileRecord {
   user_id: string;
   display_name: string;
-  sex: 'male' | 'female';
+  sex: ProfileSex;
   age: number | null;
   height_cm: number | null;
   weight_kg: number | null;

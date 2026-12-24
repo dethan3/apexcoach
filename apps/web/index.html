@@ -16,16 +16,18 @@
     <title>ApexCoach · 训练与体能表现</title>
     <script>
       (function () {
+        var appearance = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
         try {
-          var t = localStorage.getItem('apexcoach_theme') || 'dark';
-          document.documentElement.dataset.theme = t;
-          var meta = document.querySelector('meta[name="theme-color"]');
-          if (meta) meta.setAttribute('content', t === 'light' ? '#F2F2F7' : '#000000');
+          var stored = localStorage.getItem('apexcoach_theme');
+          if (stored === 'light' || stored === 'dark') appearance = stored;
         } catch (e) {}
+        document.documentElement.dataset.theme = appearance;
+        var meta = document.querySelector('meta[name="theme-color"]');
+        if (meta) meta.setAttribute('content', appearance === 'light' ? '#F2F2F7' : '#000000');
       })();
     </script>
   </head>
-  <body class="bg-black text-white antialiased selection:bg-[#CCFF00] selection:text-black">
+  <body class="bg-canvas text-fg antialiased selection:bg-[#CCFF00] selection:text-black">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

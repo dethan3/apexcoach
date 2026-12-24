@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AlertCircle, CheckCircle2, Info } from 'lucide-react';
 
 export type ToastTone = 'success' | 'error' | 'info';
@@ -36,19 +37,26 @@ export function ToastHost() {
 
   if (items.length === 0) return null;
 
-  return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-20 z-[60] flex flex-col items-center gap-2 px-4 md:bottom-6">
+  const dialog = document.querySelector('dialog[data-toast-container][open]');
+  const notifications = (
+    <div
+      aria-live="polite"
+      className={`pointer-events-none inset-x-0 z-[60] flex flex-col items-center gap-2 px-4 ${
+        dialog ? 'absolute bottom-18' : 'fixed bottom-20 md:bottom-6'
+      }`}
+    >
       {items.map((item) => (
         <div
           key={item.id}
-          className="apple-card pointer-events-auto flex max-w-md items-center gap-2.5 border border-white/15 px-4 py-2.5 text-xs font-bold text-white shadow-2xl"
+          className="apple-card pointer-events-auto flex max-w-md items-center gap-2.5 border border-contrast/15 px-4 py-2.5 text-xs font-bold text-fg shadow-2xl"
         >
-          {item.tone === 'success' && <CheckCircle2 className="h-4 w-4 shrink-0 text-[#CCFF00]" />}
-          {item.tone === 'error' && <AlertCircle className="h-4 w-4 shrink-0 text-[#FA114F]" />}
-          {item.tone === 'info' && <Info className="h-4 w-4 shrink-0 text-emerald-400" />}
+          {item.tone === 'success' && <CheckCircle2 className="h-4 w-4 shrink-0 text-accent" />}
+          {item.tone === 'error' && <AlertCircle className="h-4 w-4 shrink-0 text-danger" />}
+          {item.tone === 'info' && <Info className="h-4 w-4 shrink-0 text-success" />}
           <span>{item.message}</span>
         </div>
       ))}
     </div>
   );
+  return dialog ? createPortal(notifications, dialog) : notifications;
 }

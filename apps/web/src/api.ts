@@ -1,12 +1,10 @@
 import type {
   BodyMetricRecord,
-  CalendarDaySlot,
   DailyLogRecord,
   NutritionPlanRecord,
   ReviewReportRecord,
   TrainingPlanRecord,
   UserProfileRecord,
-  VideoDemoLink,
   WorkoutSessionRecord,
   WorkoutSetRecord,
 } from '@apexcoach/shared';
@@ -16,7 +14,8 @@ import {
   convertSodiumAndSalt,
   estimateOneRepMax,
 } from './local/calculators';
-import { idbDelete, idbGet, idbGetAll, idbPut } from './local/idb';
+import { LOCAL_USER_META_KEY, setSavedTrainingPlanScheduled, countWorkoutSessions, idbDelete, idbGet, idbGetAll, idbPut, idbRecent, saveActiveTrainingPlan, saveLocalIdentity, upsertDailyLog } from './local/idb';
+import { CHALLENGE_CARD, getFatLossChallenge, scheduledChallengeCardio } from './local/fatLossChallenge';
 import {
   getStaticBook,
   listStaticBooks,
@@ -24,23 +23,25 @@ import {
   troubleshootStaticExercise,
 } from './local/knowledge';
 import { buildLocalNutritionPlan, buildLocalTrainingPlan } from './local/planner';
-import { buildLocalReviewReport, buildLocalTodayPreview } from './local/progress';
+import { buildLocalReviewReport, buildLocalTodayPreview, toLocalIsoDate } from './local/progress';
+import { validateWorkoutSet } from './local/workoutSet';
+
+export type MorningLogValues = Pick<
+  DailyLogRecord,
+  'weight_kg' | 'morning_hr' | 'grip_strength_kg' | 'sleep_hours'
+>;
 
 export interface AuthUser {
   user_id: string;
   username: string;
   display_name: string;
+  avatar_data_url?: string | null;
   role: 'admin' | 'member';
   created_at: string;
   last_login_at: string | null;
 }
 
 const LOCAL_USER_ID = 'local_user';
-const LOCAL_USER_META_KEY = 'local_account';
-
-export function setUnauthorizedHandler(_fn: (() => void) | null) {
-  // No-op in local-first PWA mode
-}
 
 function uid(prefix: string): string {
   const raw =
@@ -66,32 +67,43 @@ async function getOrInitLocalUser(): Promise<AuthUser> {
   return user;
 }
 
-async function getActiveTrainingPlan(userId: string): Promise<TrainingPlanRecord | null> {
-  const all = await idbGetAll<TrainingPlanRecord>('training_plans');
-  const own = all
+async function listTrainingPlans(userId: string): Promise<TrainingPlanRecord[]> {
+  return (await idbGetAll<TrainingPlanRecord>('training_plans'))
     .filter((p) => p.user_id === userId)
     .sort((a, b) => b.version - a.version || b.created_at.localeCompare(a.created_at));
-  return own.find((p) => p.status === 'active') ?? own[0] ?? null;
 }
 
-async function getActiveNutritionPlan(userId: string): Promise<NutritionPlanRecord | null> {
-  const all = await idbGetAll<NutritionPlanRecord>('nutrition_plans');
-  const own = all
-    .filter((p) => p.user_id === userId)
-    .sort((a, b) => b.version - a.version || b.created_at.localeCompare(a.created_at));
-  return own.find((p) => p.status === 'active') ?? own[0] ?? null;
+function scheduledTrainingPlans(plans: TrainingPlanRecord[]) {
+  return plans.filter((plan) => plan.status === 'active').sort((a, b) =>
+    Number(a.payload.source_card_id === CHALLENGE_CARD) - Number(b.payload.source_card_id === CHALLENGE_CARD),
+  );
 }
 
-async function saveTrainingPlan(plan: TrainingPlanRecord, archivePrevious = true): Promise<void> {
-  if (archivePrevious) {
-    const all = await idbGetAll<TrainingPlanRecord>('training_plans');
-    for (const p of all) {
-      if (p.user_id === plan.user_id && p.plan_id !== plan.plan_id && p.status === 'active') {
-        await idbPut('training_plans', { ...p, status: 'archived' as const });
-      }
-    }
+async function getActiveTrainingPlan(userId: string, planId?: string): Promise<TrainingPlanRecord | null> {
+  const active = scheduledTrainingPlans(await listTrainingPlans(userId));
+  return (planId ? active.find((plan) => plan.plan_id === planId) : active[0]) ?? null;
+}
+
+async function getNutritionReference(
+  userId: string,
+  trainingPlan: TrainingPlanRecord | null,
+): Promise<NutritionPlanRecord | null> {
+  const challengePlan = trainingPlan?.payload.source_card_id === CHALLENGE_CARD;
+  if (!challengePlan) {
+    const own = (await idbGetAll<NutritionPlanRecord>('nutrition_plans'))
+      .filter((p) => p.user_id === userId)
+      .sort((a, b) => b.version - a.version || b.created_at.localeCompare(a.created_at));
+    const saved = own.find((p) => p.status === 'active') ?? own[0];
+    if (saved) return saved;
   }
-  await idbPut('training_plans', plan);
+  if (!trainingPlan) return null;
+
+  const profile = await idbGet<UserProfileRecord>('profiles', userId);
+  if (!profile || (profile.weight_kg == null && profile.sex !== 'male' && profile.sex !== 'female')) return null;
+  const summary = trainingPlan.payload.assessment_summary;
+  const days = trainingPlan.payload.training_weekdays?.length || summary?.recommended_days_per_week || trainingPlan.payload.days.length;
+  const weeklyTrainingHours = Math.max(2, Math.round((days * (summary?.session_duration_min ?? 50) / 60) * 10) / 10);
+  return buildLocalNutritionPlan(challengePlan ? { ...profile, goal: 'fat_loss' } : profile, 0, { weeklyTrainingHours });
 }
 
 async function saveNutritionPlan(plan: NutritionPlanRecord, archivePrevious = true): Promise<void> {
@@ -117,54 +129,15 @@ export const api = {
     };
   },
 
-  authLogin: async (_payload: { username: string; password: string }) => {
+  authUpdateProfile: async (payload: { display_name: string; avatar_data_url?: string | null }) => {
     const user = await getOrInitLocalUser();
-    return { user };
-  },
-
-  authRegister: async (payload: {
-    username: string;
-    password: string;
-    display_name: string;
-    invite_code?: string;
-  }) => {
-    const user = await getOrInitLocalUser();
-    const updated: AuthUser = {
-      ...user,
-      display_name: payload.display_name.trim() || user.display_name,
-    };
-    await idbPut('meta', { key: LOCAL_USER_META_KEY, value: updated });
+    const updated = await saveLocalIdentity(LOCAL_USER_META_KEY, user, (current) => ({
+      ...current,
+      display_name: payload.display_name.trim() || current.display_name,
+      avatar_data_url: payload.avatar_data_url === undefined ? current.avatar_data_url : payload.avatar_data_url,
+    }));
     return { user: updated };
   },
-
-  authLogout: async () => ({ ok: true }),
-
-  authChangePassword: async (_payload: { current_password: string; new_password: string }) => ({
-    ok: true,
-  }),
-
-  authUpdateProfile: async (payload: { display_name: string }) => {
-    const user = await getOrInitLocalUser();
-    const updated: AuthUser = {
-      ...user,
-      display_name: payload.display_name.trim() || user.display_name,
-    };
-    await idbPut('meta', { key: LOCAL_USER_META_KEY, value: updated });
-    return { user: updated };
-  },
-
-  getHealth: async () => ({
-    status: 'ok',
-    llm_configured: false,
-    llm_model: null as string | null,
-    stats: {
-      videos: 127,
-      cards: 232,
-      claims: 494,
-      concepts: 2550,
-      chunks: 873,
-    },
-  }),
 
   // ===== Profiles =====
   listProfiles: async () => {
@@ -177,38 +150,44 @@ export const api = {
     const now = new Date().toISOString();
     const profile: UserProfileRecord = {
       ...payload,
+      display_name: existing?.display_name ?? payload.display_name,
       created_at: existing?.created_at ?? now,
       updated_at: now,
     };
     await idbPut('profiles', profile);
-    // Sync display name into local account
-    const user = await getOrInitLocalUser();
-    if (profile.display_name && profile.display_name !== user.display_name) {
-      await idbPut('meta', {
-        key: LOCAL_USER_META_KEY,
-        value: { ...user, display_name: profile.display_name },
-      });
+    if (!existing && profile.display_name) {
+      const user = await getOrInitLocalUser();
+      await saveLocalIdentity(LOCAL_USER_META_KEY, user, (current) => ({
+        ...current,
+        display_name: profile.display_name,
+      }));
     }
     return { profile };
   },
 
   // ===== Plans =====
   getPlans: async (userId: string) => {
-    const allTp = (await idbGetAll<TrainingPlanRecord>('training_plans'))
-      .filter((p) => p.user_id === userId)
-      .sort((a, b) => b.version - a.version);
+    await getFatLossChallenge(userId);
+    const allTp = await listTrainingPlans(userId);
+    const trainingPlans = scheduledTrainingPlans(allTp);
+    const trainingPlan = trainingPlans[0] ?? null;
     return {
-      training_plan: await getActiveTrainingPlan(userId),
-      nutrition_plan: await getActiveNutritionPlan(userId),
+      training_plan: trainingPlan,
+      training_plans: trainingPlans,
+      nutrition_plan: await getNutritionReference(userId, trainingPlan),
       training_history: allTp.map((p) => ({
         plan_id: p.plan_id,
         version: p.version,
         title: p.title,
         status: p.status,
+        challenge: p.payload.source_card_id === CHALLENGE_CARD,
         created_at: p.created_at,
       })),
     };
   },
+
+  setTrainingPlanScheduled: (userId: string, planId: string, scheduled: boolean) =>
+    setSavedTrainingPlanScheduled(userId, planId, CHALLENGE_CARD, scheduled),
 
   generatePlans: async (
     userId: string,
@@ -221,6 +200,7 @@ export const api = {
       body_type?: 'easy_gain' | 'balanced' | 'hard_gain';
       is_home_workout?: boolean;
       focus_areas?: string[];
+      strength_only?: boolean;
     },
   ) => {
     const profile = await idbGet<UserProfileRecord>('profiles', userId);
@@ -250,13 +230,14 @@ export const api = {
             60,
         ),
       );
-    const np = buildLocalNutritionPlan(profile, existingNp.length, {
-      weeklyTrainingHours: hours,
-      bodyType: opts?.body_type,
-    });
+    const canEstimateNutrition = !opts?.strength_only
+      && (profile.weight_kg !== null || profile.sex === 'male' || profile.sex === 'female');
+    const np = canEstimateNutrition
+      ? buildLocalNutritionPlan(profile, existingNp.length, { weeklyTrainingHours: hours, bodyType: opts?.body_type })
+      : null;
 
-    await saveTrainingPlan(tp, true);
-    await saveNutritionPlan(np, true);
+    await saveActiveTrainingPlan(tp);
+    if (np) await saveNutritionPlan(np, true);
     return { training_plan: tp, nutrition_plan: np };
   },
 
@@ -324,16 +305,16 @@ export const api = {
       status: 'active',
       updated_at: now,
     };
-    await saveTrainingPlan(tp, true);
+    await saveActiveTrainingPlan(tp);
     await saveNutritionPlan(np, true);
     return { profile, training_plan: tp, nutrition_plan: np };
   },
 
   swapExercise: async (
     userId: string,
-    payload: { day_index: number; exercise_key: string; alternative_name: string },
+    payload: { plan_id?: string; day_index: number; exercise_key: string; alternative_name: string },
   ) => {
-    const active = await getActiveTrainingPlan(userId);
+    const active = await getActiveTrainingPlan(userId, payload.plan_id);
     if (!active) throw new Error('未找到当前训练计划');
     const updatedDays = active.payload.days.map((day) => {
       if (day.day_index !== payload.day_index) return day;
@@ -365,12 +346,12 @@ export const api = {
       payload: { ...active.payload, days: updatedDays },
       updated_at: new Date().toISOString(),
     };
-    await saveTrainingPlan(updated, true);
+    await saveActiveTrainingPlan(updated, true);
     return { training_plan: updated };
   },
 
-  updatePlanSchedule: async (userId: string, training_weekdays: number[]) => {
-    const active = await getActiveTrainingPlan(userId);
+  updatePlanSchedule: async (userId: string, training_weekdays: number[], planId?: string) => {
+    const active = await getActiveTrainingPlan(userId, planId);
     if (!active) throw new Error('未找到当前训练计划');
     const uniqueWd = Array.from(new Set(training_weekdays))
       .filter((n) => Number.isInteger(n) && n >= 1 && n <= 7)
@@ -391,10 +372,11 @@ export const api = {
       },
       updated_at: now,
     };
-    await saveTrainingPlan(updated, true);
+    await saveActiveTrainingPlan(updated, true);
 
     const profile = await idbGet<UserProfileRecord>('profiles', userId);
-    if (profile) {
+    if (profile && active.payload.source_card_id !== CHALLENGE_CARD
+      && (await getActiveTrainingPlan(userId))?.plan_id === active.plan_id) {
       await idbPut('profiles', {
         ...profile,
         preferences: {
@@ -409,47 +391,25 @@ export const api = {
   },
 
   // ===== Today & Workouts =====
-  getToday: async (userId: string, dayIndex?: number) => {
-    const [activePlan, nutritionPlan, allLogs, allSessions] = await Promise.all([
-      getActiveTrainingPlan(userId),
-      getActiveNutritionPlan(userId),
-      idbGetAll<DailyLogRecord>('daily_logs'),
-      idbGetAll<WorkoutSessionRecord>('workout_sessions'),
+  getToday: async (userId: string, dayIndex?: number, planId?: string) => {
+    const challenge = await getFatLossChallenge(userId);
+    const [plans, recentLogs, recentSessions] = await Promise.all([
+      listTrainingPlans(userId),
+      idbRecent<DailyLogRecord>('daily_logs', userId, 10),
+      idbRecent<WorkoutSessionRecord>('workout_sessions', userId, 40),
     ]);
-    const recentLogs = allLogs
-      .filter((l) => l.user_id === userId)
-      .sort((a, b) => b.log_date.localeCompare(a.log_date))
-      .slice(0, 10);
-    const recentSessions = allSessions
-      .filter((s) => s.user_id === userId)
-      .sort(
-        (a, b) =>
-          b.session_date.localeCompare(a.session_date) || b.created_at.localeCompare(a.created_at),
-      )
-      .slice(0, 20);
-    const preview = buildLocalTodayPreview(activePlan, recentLogs, recentSessions, dayIndex);
+    const activePlans = scheduledTrainingPlans(plans);
+    const preview = buildLocalTodayPreview(activePlans, recentLogs, recentSessions, dayIndex, planId, (date, afterStrength) =>
+      scheduledChallengeCardio(challenge, date, afterStrength));
     return {
-      preview: preview as {
-        fatigue: typeof preview.fatigue;
-        has_active_plan: boolean;
-        plan_id: string | null;
-        plan_title: string | null;
-        today_date: string;
-        today_weekday_label: string;
-        is_today_rest_day: boolean;
-        today_completed: boolean;
-        weekly_calendar: CalendarDaySlot[];
-        available_days: Array<{ day_index: number; day_label: string; focus: string }>;
-        next_day: TrainingPlanRecord['payload']['days'][number] | null;
-        exercise_targets: Record<
-          string,
-          { last_best_set: string | null; last_est_1rm_kg: number | null; today_suggestion: string }
-        >;
-      },
-      nutrition_plan: nutritionPlan,
+      preview,
+      nutrition_plan: await getNutritionReference(userId, activePlans.find((plan) => plan.plan_id === preview.plan_id) ?? null),
       recent_logs: recentLogs,
+      latest_session: recentSessions[0] ?? null,
     };
   },
+
+  countWorkoutSessions,
 
   logWorkout: async (payload: {
     user_id: string;
@@ -472,13 +432,19 @@ export const api = {
       notes?: string;
     }>;
   }) => {
+    if (!payload.sets.length) throw new Error('请至少完成 1 组训练');
+    const setsWithValues = payload.sets.map((set) => {
+      const values = validateWorkoutSet(set);
+      if (!values.valid) throw new Error(`${set.exercise_name}第 ${set.set_number} 组：${values.message}`);
+      return { ...set, weight_kg: values.weight_kg, reps: values.reps };
+    });
     const now = new Date();
     const sessionId = uid('ws');
     const sessionDate =
       payload.session_date ??
       `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 
-    const sets: WorkoutSetRecord[] = payload.sets.map((s) => ({
+    const sets: WorkoutSetRecord[] = setsWithValues.map((s) => ({
       set_id: uid('set'),
       session_id: sessionId,
       exercise_key: s.exercise_key,
@@ -568,21 +534,23 @@ export const api = {
   troubleshootExercise: async (exercise_name: string, symptom: string) =>
     troubleshootStaticExercise(exercise_name, symptom),
 
-  saveDailyLog: async (payload: {
+  listDailyLogs: async (userId: string) => {
+    const byDate = new Map<string, DailyLogRecord>();
+    for (const log of await idbGetAll<DailyLogRecord>('daily_logs')) {
+      if (log.user_id === userId && !byDate.has(log.log_date)) byDate.set(log.log_date, log);
+    }
+    return [...byDate.values()].sort((a, b) => b.log_date.localeCompare(a.log_date));
+  },
+
+  saveDailyLog: async (payload: MorningLogValues & {
     user_id: string;
     log_date: string;
-    weight_kg?: number | null;
-    morning_hr?: number | null;
-    grip_strength_kg?: number | null;
-    sleep_hours?: number | null;
-    rpe?: number | null;
-    notes?: string;
   }) => {
-    const allLogs = await idbGetAll<DailyLogRecord>('daily_logs');
-    const existing = allLogs.find(
-      (l) => l.user_id === payload.user_id && l.log_date === payload.log_date,
-    );
-    const log: DailyLogRecord = {
+    const date = new Date(`${payload.log_date}T12:00:00`);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(payload.log_date) || toLocalIsoDate(date) !== payload.log_date || payload.log_date > toLocalIsoDate()) {
+      throw new Error('请选择今天或之前的有效日期');
+    }
+    return upsertDailyLog(payload.user_id, payload.log_date, (existing) => ({
       log_id: existing?.log_id ?? uid('dl'),
       user_id: payload.user_id,
       log_date: payload.log_date,
@@ -592,19 +560,13 @@ export const api = {
       grip_strength_kg: payload.grip_strength_kg ?? null,
       sleep_hours: payload.sleep_hours ?? null,
       sleep_quality: existing?.sleep_quality ?? null,
-      rpe: payload.rpe ?? null,
+      rpe: existing?.rpe ?? null,
       soreness_notes: existing?.soreness_notes ?? '',
       training_summary: existing?.training_summary ?? '',
       nutrition_summary: existing?.nutrition_summary ?? '',
-      notes: payload.notes ?? '',
+      notes: existing?.notes ?? '',
       created_at: existing?.created_at ?? new Date().toISOString(),
-    };
-    await idbPut('daily_logs', log);
-    const updatedLogs = (await idbGetAll<DailyLogRecord>('daily_logs'))
-      .filter((l) => l.user_id === payload.user_id)
-      .sort((a, b) => b.log_date.localeCompare(a.log_date))
-      .slice(0, 10);
-    return { log, recent_logs: updatedLogs };
+    }));
   },
 
   // ===== Reviews =====
@@ -684,28 +646,4 @@ export const api = {
           })
         : null,
   }),
-
-  // ===== Coach (Phase 2 placeholder) =====
-  askCoach: async (_payload: {
-    user_id: string;
-    question: string;
-    history?: Array<{ role: 'user' | 'assistant'; content: string }>;
-  }) => ({
-    mode: 'offline' as const,
-    answer: '当前为纯本地离线版，暂未配置云端 AI 私教接口。你可以直接前往「百科」搜索全部 232 张动作与排障卡片。',
-    citations: [] as Array<{ tag: string; video_id: string }>,
-    safety_alerts: [] as string[],
-    video_demos: [] as VideoDemoLink[],
-  }),
-
-  askCoachStream: async (
-    _payload: {
-      user_id: string;
-      question: string;
-      history?: Array<{ role: 'user' | 'assistant'; content: string }>;
-    },
-    onDelta: (text: string) => void,
-  ) => {
-    onDelta('当前为纯本地离线版，暂未启用云端 AI 私教。你可以直接去「百科」检索 232 张动作与排障卡片。');
-  },
 };

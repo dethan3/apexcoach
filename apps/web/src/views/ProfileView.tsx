@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -11,15 +11,26 @@ import {
   TrendingUp,
   Zap,
 } from 'lucide-react';
-import type { NutritionPlanRecord, TrainingPlanRecord } from '@apexcoach/shared';
+import type { NutritionPlanRecord, ProfileSex, TrainingPlanRecord, UserProfileRecord } from '@apexcoach/shared';
 import { api } from '../api';
 import { showToast } from '../components/Toast';
+import { TrainingPlanManager } from '../components/TrainingPlanManager';
 
 interface Props {
   userId: string;
-  defaultDisplayName?: string;
-  onProfileReady: () => void;
+  onProfileReady: (planId: string) => void;
+  onPanelChange?: () => void;
+  onChallengeSignup?: () => void;
+  onPlansChanged?: () => void;
 }
+
+const SEX_LABELS: Record<ProfileSex, string> = {
+  male: '男',
+  female: '女',
+  private: '保密',
+  unspecified: '未定义',
+};
+const SEX_OPTIONS = Object.entries(SEX_LABELS) as [ProfileSex, string][];
 
 const GOAL_CARDS = [
   { id: 'recomp' as const, label: '增肌减脂同步', desc: '新手与体脂适中首选', icon: Zap },
@@ -79,11 +90,12 @@ const WEEKDAY_OPTIONS = [
 ];
 
 function presetWeekdaysForCount(count: number): number[] {
-  if (count <= 2) return [1, 4];
+  if (count <= 1) return [1];
+  if (count === 2) return [1, 4];
   if (count === 3) return [1, 3, 5];
   if (count === 4) return [1, 2, 4, 5];
   if (count === 5) return [1, 2, 3, 5, 6];
-  return [1, 2, 3, 4, 5, 6];
+  return WEEKDAY_OPTIONS.slice(0, count).map((day) => day.id);
 }
 const INJURY_PRESETS = [
   '卧推肩前侧痛/弹响',
@@ -101,21 +113,23 @@ const GEN_STAGES = [
   '正在核算训练分化、组次容量与每日三餐宏量...',
 ];
 
-export function ProfileView({ userId, defaultDisplayName, onProfileReady }: Props) {
+export function ProfileView({ userId, onProfileReady, onPanelChange, onChallengeSignup, onPlansChanged }: Props) {
+  const [profileRevision, setProfileRevision] = useState(0);
   const [step, setStep] = useState(0);
-  const [displayName, setDisplayName] = useState(defaultDisplayName ?? '');
-  const [sex, setSex] = useState<'male' | 'female'>('male');
-  const [age, setAge] = useState('28');
-  const [heightCm, setHeightCm] = useState('175');
-  const [weightKg, setWeightKg] = useState('72');
-  const [goal, setGoal] = useState<'fat_loss' | 'bulking' | 'recomp' | 'strength' | 'rehab'>('recomp');
-  const [level, setLevel] = useState<'beginner' | 'intermediate' | 'advanced'>('beginner');
-  const [daysPerWeek, setDaysPerWeek] = useState<number>(3);
-  const [trainingWeekdays, setTrainingWeekdays] = useState<number[]>([1, 3, 5]);
-  const [splitPreference, setSplitPreference] = useState<'upper_lower' | 'ppl'>('ppl');
-  const [sessionDurationMin, setSessionDurationMin] = useState<number>(45);
-  const [scenes, setScenes] = useState<TrainingSceneId[]>(['full_gym']);
-  const [primaryScene, setPrimaryScene] = useState<TrainingSceneId>('full_gym');
+  const [furthestStep, setFurthestStep] = useState(0);
+  const [displayName, setDisplayName] = useState('');
+  const [sex, setSex] = useState<ProfileSex | null>(null);
+  const [age, setAge] = useState('');
+  const [heightCm, setHeightCm] = useState('');
+  const [weightKg, setWeightKg] = useState('');
+  const [goal, setGoal] = useState<UserProfileRecord['goal'] | null>(null);
+  const [level, setLevel] = useState<UserProfileRecord['experience_level'] | null>(null);
+  const [trainingWeekdays, setTrainingWeekdays] = useState<number[]>([]);
+  const [swapWeekday, setSwapWeekday] = useState<number | null>(null);
+  const [splitPreference, setSplitPreference] = useState<'upper_lower' | 'ppl' | null>(null);
+  const [sessionDurationMin, setSessionDurationMin] = useState<number | null>(null);
+  const [scenes, setScenes] = useState<TrainingSceneId[]>([]);
+  const [primaryScene, setPrimaryScene] = useState<TrainingSceneId | null>(null);
   const [focusAreas, setFocusAreas] = useState<string[]>([]);
   const [injuries, setInjuries] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
@@ -129,13 +143,19 @@ export function ProfileView({ userId, defaultDisplayName, onProfileReady }: Prop
     training_plan: TrainingPlanRecord;
     nutrition_plan: NutritionPlanRecord;
   } | null>(null);
+  const embedded = Boolean(onPanelChange);
+  const sheetActions = 'profile-sheet-actions sticky bottom-0 z-10 -mx-5 px-5 pt-3 sm:-mx-6 sm:px-6';
+
+  useLayoutEffect(() => {
+    onPanelChange?.();
+  }, [onPanelChange, step, saving, previewResult]);
 
   useEffect(() => {
-    setLoadingProfile(true);
+    if (profileRevision === 0) setLoadingProfile(true);
     api
       .listProfiles()
       .then((res) => {
-        const found = res.profiles.find((p) => p.user_id === userId) ?? res.profiles[0];
+        const found = res.profiles.find((p) => p.user_id === userId);
         if (!found) {
           setHasExistingProfile(false);
           setEditingWizard(true);
@@ -153,17 +173,17 @@ export function ProfileView({ userId, defaultDisplayName, onProfileReady }: Prop
         setInjuries(found.injuries);
         const prefs = found.preferences as Record<string, unknown> | undefined;
         const validIds: TrainingSceneId[] = ['full_gym', 'mini_gym', 'home_gear', 'bodyweight'];
-        if (Array.isArray(prefs?.training_scenes)) {
-          const parsedScenes = prefs.training_scenes.filter((x): x is TrainingSceneId =>
-            validIds.includes(x as TrainingSceneId),
+        const parsedScenes = Array.isArray(prefs?.training_scenes)
+          ? prefs.training_scenes.filter((scene): scene is TrainingSceneId =>
+              validIds.includes(scene as TrainingSceneId),
+            )
+          : [];
+        if (parsedScenes.length > 0) {
+          setScenes(parsedScenes);
+          const prefPrimary = prefs?.primary_scene as TrainingSceneId | undefined;
+          setPrimaryScene(
+            prefPrimary && parsedScenes.includes(prefPrimary) ? prefPrimary : parsedScenes[0]!,
           );
-          if (parsedScenes.length > 0) {
-            setScenes(parsedScenes);
-            const prefPrimary = prefs.primary_scene as TrainingSceneId | undefined;
-            setPrimaryScene(
-              prefPrimary && parsedScenes.includes(prefPrimary) ? prefPrimary : parsedScenes[0]!,
-            );
-          }
         } else if (
           prefs?.training_scene === 'full_gym' ||
           prefs?.training_scene === 'mini_gym' ||
@@ -185,22 +205,15 @@ export function ProfileView({ userId, defaultDisplayName, onProfileReady }: Prop
           setScenes(['bodyweight']);
           setPrimaryScene('bodyweight');
         }
-        if (typeof prefs?.days_per_week === 'number') setDaysPerWeek(prefs.days_per_week);
-        if (prefs?.split_preference === 'upper_lower' || prefs?.split_preference === 'ppl') {
-          setSplitPreference(prefs.split_preference);
-        }
-        if (Array.isArray(prefs?.training_weekdays)) {
-          const parsedWd = prefs.training_weekdays
-            .map(Number)
-            .filter((n) => Number.isInteger(n) && n >= 1 && n <= 7)
-            .sort((a, b) => a - b);
-          if (parsedWd.length > 0) setTrainingWeekdays(parsedWd);
-        } else if (typeof prefs?.days_per_week === 'number') {
-          setTrainingWeekdays(presetWeekdaysForCount(prefs.days_per_week));
-        }
-        if (typeof prefs?.session_duration_min === 'number') {
-          setSessionDurationMin(prefs.session_duration_min);
-        }
+        const savedWeekdays = Array.isArray(prefs?.training_weekdays)
+          ? [...new Set(prefs.training_weekdays.map(Number).filter((day) => Number.isInteger(day) && day >= 1 && day <= 7))]
+              .sort((a, b) => a - b)
+          : [];
+        const savedFrequency = typeof prefs?.days_per_week === 'number' ? prefs.days_per_week : 3;
+        setTrainingWeekdays(savedWeekdays.length ? savedWeekdays : presetWeekdaysForCount(savedFrequency));
+        setSwapWeekday(null);
+        setSplitPreference(prefs?.split_preference === 'upper_lower' ? 'upper_lower' : 'ppl');
+        setSessionDurationMin(typeof prefs?.session_duration_min === 'number' ? prefs.session_duration_min : 45);
         if (Array.isArray(prefs?.focus_areas)) {
           setFocusAreas(prefs.focus_areas.map(String));
         }
@@ -208,7 +221,7 @@ export function ProfileView({ userId, defaultDisplayName, onProfileReady }: Prop
       .finally(() => {
         setLoadingProfile(false);
       });
-  }, [userId]);
+  }, [userId, profileRevision]);
 
   function toggleItem(list: string[], item: string, setter: (v: string[]) => void) {
     setter(list.includes(item) ? list.filter((x) => x !== item) : [...list, item]);
@@ -216,48 +229,47 @@ export function ProfileView({ userId, defaultDisplayName, onProfileReady }: Prop
 
   function toggleScene(id: TrainingSceneId) {
     if (scenes.includes(id)) {
-      if (scenes.length <= 1) {
-        showToast('请至少保留 1 个训练场地', 'info');
-        return;
-      }
-      const next = scenes.filter((s) => s !== id);
-      setScenes(next);
-      if (primaryScene === id) {
-        setPrimaryScene(next[0]!);
-      }
+      setScenes(scenes.filter((scene) => scene !== id));
+      if (primaryScene === id) setPrimaryScene(null);
     } else {
-      const next = [...scenes, id];
-      setScenes(next);
-      if (!next.includes(primaryScene)) {
-        setPrimaryScene(next[0]!);
-      }
+      setScenes([...scenes, id]);
     }
   }
 
-  function toggleWeekday(wd: number) {
-    if (trainingWeekdays.includes(wd)) {
-      if (trainingWeekdays.length <= 1) {
-        showToast('每周至少保留 1 个训练日', 'info');
-        return;
-      }
-      const next = trainingWeekdays.filter((d) => d !== wd);
-      setTrainingWeekdays(next);
-      setDaysPerWeek(next.length);
-    } else {
-      const next = [...trainingWeekdays, wd].sort((a, b) => a - b);
-      setTrainingWeekdays(next);
-      setDaysPerWeek(next.length);
-    }
+  function selectTrainingFrequency(count: number) {
+    setSwapWeekday(null);
+    if (trainingWeekdays.length !== count) setTrainingWeekdays(presetWeekdaysForCount(count));
   }
+
+  function selectWeekday(day: number) {
+    if (day === swapWeekday) {
+      setSwapWeekday(null);
+      return;
+    }
+    const isTraining = trainingWeekdays.includes(day);
+    if (swapWeekday === null || isTraining === trainingWeekdays.includes(swapWeekday)) {
+      setSwapWeekday(day);
+      return;
+    }
+    const [from, to] = isTraining ? [day, swapWeekday] : [swapWeekday, day];
+    setTrainingWeekdays((days) =>
+      days.map((weekday) => (weekday === from ? to : weekday)).sort((a, b) => a - b),
+    );
+    setSwapWeekday(null);
+  }
+
+  const effectivePrimaryScene = scenes.length === 1 ? scenes[0] : primaryScene;
+  const selectedFrequency = trainingWeekdays.length;
+  const canSwapWeekdays = selectedFrequency > 0 && selectedFrequency < WEEKDAY_OPTIONS.length;
+  const swapDayLabel = WEEKDAY_OPTIONS.find((day) => day.id === swapWeekday)?.label;
+  const swapTarget = swapWeekday !== null && trainingWeekdays.includes(swapWeekday) ? '休息日' : '训练日';
 
   function buildDraftProfile() {
-    const activePrimary =
-      SCENE_PRESETS.find((s) => s.id === primaryScene) ??
-      SCENE_PRESETS.find((s) => s.id === scenes[0]) ??
-      SCENE_PRESETS[0]!;
+    const activePrimary = SCENE_PRESETS.find((scene) => scene.id === effectivePrimaryScene);
+    if (!sex || !goal || !level || !activePrimary || sessionDurationMin == null) return null;
     return {
       user_id: userId,
-      display_name: displayName.trim() || '学员',
+      display_name: displayName.trim(),
       sex,
       age: age ? Number(age) : null,
       height_cm: heightCm ? Number(heightCm) : null,
@@ -273,34 +285,50 @@ export function ProfileView({ userId, defaultDisplayName, onProfileReady }: Prop
         primary_scene: activePrimary.id,
         days_per_week: trainingWeekdays.length,
         training_weekdays: trainingWeekdays,
-        split_preference: splitPreference,
+        split_preference: splitPreference ?? undefined,
         session_duration_min: sessionDurationMin,
         focus_areas: focusAreas,
       },
     };
   }
 
-  function validateBasicStep(): boolean {
-    if (!displayName.trim()) {
-      showToast('请先填写怎么称呼你', 'error');
-      return false;
-    }
-    const w = Number(weightKg);
-    if (!weightKg || !Number.isFinite(w) || w < 30 || w > 250) {
-      showToast('请填写合理的体重（30–250 kg）', 'error');
-      return false;
-    }
-    if (heightCm) {
-      const h = Number(heightCm);
-      if (!Number.isFinite(h) || h < 100 || h > 240) {
-        showToast('请填写合理的身高（100–240 cm）', 'error');
-        return false;
+  function getStepError(index: number): string | null {
+    if (index === 0) {
+      if (!goal) return '请先选择训练目标';
+      if (!displayName.trim()) return '请先填写怎么称呼你';
+      if (!sex) return '请选择性别，也可以选择保密或未定义';
+      const weight = Number(weightKg);
+      if (!weightKg || !Number.isFinite(weight) || weight < 30 || weight > 250) {
+        return '请填写合理的体重（30–250 kg）';
+      }
+      const height = Number(heightCm);
+      if (heightCm && (!Number.isFinite(height) || height < 100 || height > 240)) {
+        return '请填写合理的身高（100–240 cm）';
+      }
+      const years = Number(age);
+      if (age && (!Number.isInteger(years) || years < 12 || years > 100)) {
+        return '请填写合理的年龄（12–100 岁）';
       }
     }
-    if (age) {
-      const a = Number(age);
-      if (!Number.isFinite(a) || a < 12 || a > 100) {
-        showToast('请填写合理的年龄（12–100 岁）', 'error');
+    if (index === 1) {
+      if (!scenes.length) return '请至少选择一个训练场地';
+      if (!effectivePrimaryScene) return '请选择主要训练场地';
+    }
+    if (index === 2) {
+      if (!trainingWeekdays.length) return '请选择每周训练频率';
+      if (trainingWeekdays.length === 3 && !splitPreference) return '请选择每周三练的循环方式';
+      if (sessionDurationMin == null) return '请选择每次训练的时长';
+    }
+    if (index === 3 && !level) return '请选择当前的训练基础';
+    return null;
+  }
+
+  function validateThrough(last: number): boolean {
+    for (let index = 0; index <= last; index += 1) {
+      const message = getStepError(index);
+      if (message) {
+        setStep(index);
+        showToast(message, 'error');
         return false;
       }
     }
@@ -308,18 +336,20 @@ export function ProfileView({ userId, defaultDisplayName, onProfileReady }: Prop
   }
 
   function goToStep(target: number) {
-    if (target > 0 && step === 0 && !validateBasicStep()) return;
-    setStep(Math.max(0, Math.min(STEP_LABELS.length - 1, target)));
+    if (target > step && !validateThrough(target - 1)) return;
+    const next = Math.max(0, Math.min(STEP_LABELS.length - 1, target));
+    setSwapWeekday(null);
+    setFurthestStep((previous) => Math.max(previous, next));
+    setStep(next);
   }
 
   async function handleSaveProfileOnly() {
-    if (!validateBasicStep()) {
-      setStep(0);
-      return;
-    }
+    if (!validateThrough(STEP_LABELS.length - 1)) return;
+    const draft = buildDraftProfile();
+    if (!draft) return;
     setSavingOnly(true);
     try {
-      await api.saveProfile(buildDraftProfile());
+      await api.saveProfile(draft);
       setHasExistingProfile(true);
       setEditingWizard(false);
       showToast('训练档案已更新（当前课表保持不变）', 'success');
@@ -332,37 +362,33 @@ export function ProfileView({ userId, defaultDisplayName, onProfileReady }: Prop
 
   async function handleSaveAndGenerate(e?: React.FormEvent) {
     e?.preventDefault();
-    if (!validateBasicStep()) {
-      setStep(0);
-      return;
-    }
     if (step < STEP_LABELS.length - 1) {
-      setStep((s) => Math.min(STEP_LABELS.length - 1, s + 1));
+      goToStep(step + 1);
       return;
     }
+    if (!validateThrough(STEP_LABELS.length - 1)) return;
+    const draft = buildDraftProfile();
+    if (!draft) return;
     setSaving(true);
     setGenStage(0);
     setPreviewResult(null);
     const stageTimer1 = setTimeout(() => setGenStage(1), 420);
     const stageTimer2 = setTimeout(() => setGenStage(2), 900);
     try {
+      const preferences = draft.preferences;
       const computedHours = Math.max(
         2,
-        Math.round(((daysPerWeek * sessionDurationMin) / 60) * 10) / 10,
+        Math.round(((preferences.days_per_week * preferences.session_duration_min) / 60) * 10) / 10,
       );
-      const activePrimary =
-        SCENE_PRESETS.find((s) => s.id === primaryScene) ??
-        SCENE_PRESETS.find((s) => s.id === scenes[0]) ??
-        SCENE_PRESETS[0]!;
-      const isHome = activePrimary.isHome;
+      const isHome = SCENE_PRESETS.some((scene) => scene.id === preferences.primary_scene && scene.isHome);
 
       const [generated] = await Promise.all([
         api.previewPlans(userId, {
-          profile: buildDraftProfile(),
-          days_per_week: trainingWeekdays.length,
-          training_weekdays: trainingWeekdays,
-          split_preference: splitPreference,
-          session_duration_min: sessionDurationMin,
+          profile: draft,
+          days_per_week: preferences.days_per_week,
+          training_weekdays: preferences.training_weekdays,
+          split_preference: preferences.split_preference,
+          session_duration_min: preferences.session_duration_min,
           weekly_training_hours: computedHours,
           is_home_workout: isHome,
           focus_areas: focusAreas,
@@ -380,18 +406,20 @@ export function ProfileView({ userId, defaultDisplayName, onProfileReady }: Prop
   }
 
   async function handleConfirmCommit() {
-    if (!previewResult) return;
+    const draft = buildDraftProfile();
+    if (!previewResult || !draft) return;
     setCommitting(true);
     try {
-      await api.commitPlans(userId, {
-        profile: buildDraftProfile(),
+      const { training_plan } = await api.commitPlans(userId, {
+        profile: draft,
         training_plan: previewResult.training_plan,
         nutrition_plan: previewResult.nutrition_plan,
       });
+      setPreviewResult(null);
       setHasExistingProfile(true);
       setEditingWizard(false);
       showToast('专属训练与饮食方案已启用', 'success');
-      onProfileReady();
+      onProfileReady(training_plan.plan_id);
     } catch (err) {
       showToast(err instanceof Error ? err.message : '保存失败，请重试', 'error');
     } finally {
@@ -403,8 +431,8 @@ export function ProfileView({ userId, defaultDisplayName, onProfileReady }: Prop
   if (loadingProfile) {
     return (
       <div className="mx-auto max-w-2xl space-y-4">
-        <div className="h-44 animate-pulse rounded-[24px] bg-[#1C1C1E]" />
-        <div className="h-36 animate-pulse rounded-[24px] bg-[#1C1C1E]" />
+        <div className="h-44 animate-pulse rounded-[24px] bg-raised" />
+        <div className="h-36 animate-pulse rounded-[24px] bg-raised" />
       </div>
     );
   }
@@ -414,12 +442,12 @@ export function ProfileView({ userId, defaultDisplayName, onProfileReady }: Prop
     return (
       <div className="apple-card mx-auto max-w-xl space-y-6 p-7 sm:p-9">
         <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#CCFF00]/15 text-[#CCFF00]">
+          <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#CCFF00]/15 text-accent">
             <Loader2 className="h-5 w-5 animate-spin" />
           </div>
           <div>
-            <h2 className="text-lg font-black text-white">私教正在为你定制方案</h2>
-            <p className="text-xs text-neutral-400">正在按你的身体条件、器械和伤病做个性化适配</p>
+            <h2 className="text-lg font-black text-fg">私教正在为你定制方案</h2>
+            <p className="text-xs text-muted">正在按你的身体条件、器械和伤病做个性化适配</p>
           </div>
         </div>
 
@@ -432,18 +460,18 @@ export function ProfileView({ userId, defaultDisplayName, onProfileReady }: Prop
                 key={label}
                 className={`flex items-center gap-3 rounded-2xl border px-4 py-3 text-xs transition ${
                   done
-                    ? 'border-[#CCFF00]/30 bg-[#CCFF00]/[0.06] text-white'
+                    ? 'border-accent/30 bg-[#CCFF00]/[0.06] text-fg'
                     : active
-                      ? 'border-white/15 bg-white/[0.04] text-white'
-                      : 'border-white/[0.06] text-neutral-500'
+                      ? 'border-contrast/15 bg-contrast/[0.04] text-fg'
+                      : 'border-contrast/[0.06] text-faint'
                 }`}
               >
                 {done ? (
-                  <CheckCircle2 className="h-4 w-4 shrink-0 text-[#CCFF00]" />
+                  <CheckCircle2 className="h-4 w-4 shrink-0 text-accent" />
                 ) : active ? (
-                  <Loader2 className="h-4 w-4 shrink-0 animate-spin text-[#CCFF00]" />
+                  <Loader2 className="h-4 w-4 shrink-0 animate-spin text-accent" />
                 ) : (
-                  <span className="h-2 w-2 shrink-0 rounded-full bg-white/20" />
+                  <span className="h-2 w-2 shrink-0 rounded-full bg-contrast/20" />
                 )}
                 <span className="font-semibold">{label}</span>
               </div>
@@ -460,44 +488,44 @@ export function ProfileView({ userId, defaultDisplayName, onProfileReady }: Prop
     const np = previewResult.nutrition_plan;
     const summary = tp.payload.assessment_summary;
     return (
-      <div className="apple-card mx-auto max-w-2xl space-y-5 p-6 sm:p-8">
+      <div className={`mx-auto max-w-2xl space-y-5 ${embedded ? '' : 'apple-card p-6 sm:p-8'}`}>
         <div>
-          <div className="inline-flex items-center gap-1.5 rounded-full bg-[#CCFF00]/15 px-3 py-1 text-[11px] font-bold text-[#CCFF00]">
+          <div className="inline-flex items-center gap-1.5 rounded-full bg-[#CCFF00]/15 px-3 py-1 text-[11px] font-bold text-accent">
             <CheckCircle2 className="h-3.5 w-3.5" />
-            <span>初评方案已生成 · 请预览确认</span>
+            <span>方案预览 · 确认后启用</span>
           </div>
-          <h2 className="mt-2.5 text-2xl font-black tracking-tight text-white">
+          <h2 className="mt-2.5 text-2xl font-black tracking-tight text-fg">
             {tp.payload.split_type}
           </h2>
-          <p className="mt-1 text-xs text-neutral-400">{tp.payload.weekly_frequency}</p>
+          <p className="mt-1 text-xs text-muted">{tp.payload.weekly_frequency}</p>
         </div>
 
         {summary?.recommended_split_reason && (
-          <div className="rounded-2xl border border-white/[0.08] bg-white/[0.03] p-4 text-xs leading-relaxed text-neutral-200">
-            <div className="mb-1 font-bold text-[#CCFF00]">排课与循环说明</div>
+          <div className="rounded-2xl border border-contrast/[0.08] bg-contrast/[0.03] p-4 text-xs leading-relaxed text-secondary">
+            <div className="mb-1 font-bold text-accent">排课与循环说明</div>
             <p>{summary.recommended_split_reason}</p>
             {summary.coach_note && (
-              <p className="mt-1.5 text-neutral-400">{summary.coach_note}</p>
+              <p className="mt-1.5 text-muted">{summary.coach_note}</p>
             )}
           </div>
         )}
 
         <div className="grid gap-3 text-xs sm:grid-cols-3">
-          <div className="rounded-2xl border border-white/[0.08] bg-white/[0.03] p-3.5">
-            <div className="text-[11px] text-neutral-400">练前热身</div>
-            <div className="mt-1 font-bold text-white">
+          <div className="rounded-2xl border border-contrast/[0.08] bg-contrast/[0.03] p-3.5">
+            <div className="text-[11px] text-muted">练前热身</div>
+            <div className="mt-1 font-bold text-fg">
               {summary?.warmup_duration_min ?? '8–10 分钟'}
             </div>
           </div>
-          <div className="rounded-2xl border border-white/[0.08] bg-white/[0.03] p-3.5">
-            <div className="text-[11px] text-neutral-400">单次预计时长</div>
-            <div className="mt-1 font-bold text-white tabular-nums">
+          <div className="rounded-2xl border border-contrast/[0.08] bg-contrast/[0.03] p-3.5">
+            <div className="text-[11px] text-muted">单次预计时长</div>
+            <div className="mt-1 font-bold text-fg tabular-nums">
               约 {summary?.session_duration_min ?? sessionDurationMin} 分钟
             </div>
           </div>
-          <div className="rounded-2xl border border-white/[0.08] bg-white/[0.03] p-3.5">
-            <div className="text-[11px] text-neutral-400">训练日饮食目标</div>
-            <div className="mt-1 font-bold text-white tabular-nums">
+          <div className="rounded-2xl border border-contrast/[0.08] bg-contrast/[0.03] p-3.5">
+            <div className="text-[11px] text-muted">训练日饮食目标</div>
+            <div className="mt-1 font-bold text-fg tabular-nums">
               {np.payload.training_day.calories_kcal} kcal（碳 {np.payload.training_day.carbs_g}g /
               蛋 {np.payload.training_day.protein_g}g）
             </div>
@@ -505,8 +533,8 @@ export function ProfileView({ userId, defaultDisplayName, onProfileReady }: Prop
         </div>
 
         {summary?.equipment_adaptations && summary.equipment_adaptations.length > 0 && (
-          <div className="space-y-1 rounded-2xl border border-[#CCFF00]/25 bg-[#CCFF00]/[0.06] p-4 text-xs text-neutral-200">
-            <div className="font-bold text-[#CCFF00]">已按你的可用器械自动平替：</div>
+          <div className="space-y-1 rounded-2xl border border-accent/25 bg-[#CCFF00]/[0.06] p-4 text-xs text-secondary">
+            <div className="font-bold text-accent">已按你的可用器械自动平替：</div>
             {summary.equipment_adaptations.map((ad, idx) => (
               <div key={idx}>• {ad}</div>
             ))}
@@ -514,17 +542,17 @@ export function ProfileView({ userId, defaultDisplayName, onProfileReady }: Prop
         )}
 
         <div className="space-y-2">
-          <div className="text-xs font-bold text-neutral-300">
-            课表结构（共 {tp.payload.days.length} 个循环日 · 按顺序轮转，每周 {daysPerWeek} 练）
+          <div className="text-xs font-bold text-subtle">
+            课表结构（共 {tp.payload.days.length} 个循环日 · 按顺序轮转，每周 {trainingWeekdays.length} 练）
           </div>
           <div className="grid gap-2 sm:grid-cols-2">
             {tp.payload.days.map((d) => (
               <div
                 key={d.day_index}
-                className="rounded-2xl border border-white/[0.08] bg-white/[0.02] p-3.5 text-xs"
+                className="rounded-2xl border border-contrast/[0.08] bg-contrast/[0.02] p-3.5 text-xs"
               >
-                <div className="font-bold text-white">{d.day_label}</div>
-                <div className="mt-1 text-[11px] text-neutral-400">
+                <div className="font-bold text-fg">{d.day_label}</div>
+                <div className="mt-1 text-[11px] text-muted">
                   {d.exercises.map((e) => e.name.split('（')[0]).join(' · ')}
                 </div>
               </div>
@@ -532,11 +560,11 @@ export function ProfileView({ userId, defaultDisplayName, onProfileReady }: Prop
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.08] pt-4">
+        <div className={`flex flex-wrap items-center justify-between gap-3 border-t border-contrast/[0.08] ${embedded ? sheetActions : 'pt-4'}`}>
           <button
             type="button"
             onClick={() => setPreviewResult(null)}
-            className="inline-flex items-center gap-1.5 rounded-full border border-white/15 px-5 py-2.5 text-xs font-bold text-white transition hover:bg-white/10"
+            className="inline-flex items-center gap-1.5 rounded-full border border-contrast/15 px-5 py-2.5 text-xs font-bold text-fg transition hover:bg-contrast/10"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             <span>返回微调档案</span>
@@ -565,7 +593,7 @@ export function ProfileView({ userId, defaultDisplayName, onProfileReady }: Prop
     const levelLabel =
       level === 'beginner' ? '新手入门' : level === 'intermediate' ? '有一定基础' : '中高阶训练者';
     const primarySceneLabel =
-      SCENE_PRESETS.find((s) => s.id === primaryScene)?.label ?? '商业健身房';
+      SCENE_PRESETS.find((s) => s.id === effectivePrimaryScene)?.label ?? '未设置';
     const allSceneLabels = scenes
       .map((id) => SCENE_PRESETS.find((s) => s.id === id)?.label)
       .filter(Boolean);
@@ -593,16 +621,16 @@ export function ProfileView({ userId, defaultDisplayName, onProfileReady }: Prop
               </div>
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
-                  <h2 className="truncate text-lg font-black tracking-tight text-white sm:text-xl">
+                  <h2 className="truncate text-lg font-black tracking-tight text-fg sm:text-xl">
                     {displayName || '学员'}
                   </h2>
-                  <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#CCFF00]/15 px-2 py-0.5 text-[10px] font-bold text-[#CCFF00]">
+                  <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#CCFF00]/15 px-2 py-0.5 text-[10px] font-bold text-accent">
                     <CheckCircle2 className="h-3 w-3" />
                     <span>执行中</span>
                   </span>
                 </div>
-                <p className="mt-0.5 text-xs text-neutral-400">
-                  {sex === 'male' ? '男' : '女'}
+                <p className="mt-0.5 text-xs text-muted">
+                  {sex ? SEX_LABELS[sex] : '未设置'}
                   {age ? ` · ${age} 岁` : ''}
                   {heightCm ? ` · ${heightCm} cm` : ''}
                   {weightKg ? ` · ${weightKg} kg` : ''}
@@ -615,34 +643,34 @@ export function ProfileView({ userId, defaultDisplayName, onProfileReady }: Prop
                 setStep(0);
                 setEditingWizard(true);
               }}
-              className="hidden shrink-0 rounded-full border border-white/15 px-4 py-2 text-xs font-bold text-white transition hover:bg-white/10 sm:inline-flex"
+              className="hidden shrink-0 rounded-full border border-contrast/15 px-4 py-2 text-xs font-bold text-fg transition hover:bg-contrast/10 sm:inline-flex"
             >
               修改 / 重新定制
             </button>
           </div>
 
           <div className="mt-5 grid grid-cols-3 gap-2.5 text-center text-xs">
-            <div className="rounded-2xl border border-white/[0.08] bg-white/[0.03] px-2.5 py-3">
-              <div className="text-[10px] text-neutral-500">当前目标</div>
-              <div className="mt-1 truncate font-extrabold text-white">{goalLabel}</div>
+            <div className="rounded-2xl border border-contrast/[0.08] bg-contrast/[0.03] px-2.5 py-3">
+              <div className="text-[10px] text-faint">当前目标</div>
+              <div className="mt-1 truncate font-extrabold text-fg">{goalLabel}</div>
             </div>
-            <div className="rounded-2xl border border-white/[0.08] bg-white/[0.03] px-2.5 py-3">
-              <div className="text-[10px] text-neutral-500">训练基础</div>
-              <div className="mt-1 truncate font-extrabold text-white">{levelLabel}</div>
+            <div className="rounded-2xl border border-contrast/[0.08] bg-contrast/[0.03] px-2.5 py-3">
+              <div className="text-[10px] text-faint">训练基础</div>
+              <div className="mt-1 truncate font-extrabold text-fg">{levelLabel}</div>
             </div>
-            <div className="rounded-2xl border border-white/[0.08] bg-white/[0.03] px-2.5 py-3">
-              <div className="text-[10px] text-neutral-500">单次耗时</div>
-              <div className="mt-1 font-extrabold text-white tabular-nums">
+            <div className="rounded-2xl border border-contrast/[0.08] bg-contrast/[0.03] px-2.5 py-3">
+              <div className="text-[10px] text-faint">单次耗时</div>
+              <div className="mt-1 font-extrabold text-fg tabular-nums">
                 {sessionDurationMin} 分钟
               </div>
             </div>
           </div>
 
           {/* Native Grouped Detail List */}
-          <div className="mt-4 divide-y divide-white/[0.06] rounded-2xl border border-white/[0.08] bg-white/[0.03] px-4 text-xs">
+          <div className="mt-4 divide-y divide-contrast/[0.06] rounded-2xl border border-contrast/[0.08] bg-contrast/[0.03] px-4 text-xs">
             <div className="flex items-center justify-between gap-3 py-3.5">
-              <span className="shrink-0 text-neutral-400">训练场地</span>
-              <span className="text-right font-bold text-white">
+              <span className="shrink-0 text-muted">训练场地</span>
+              <span className="text-right font-bold text-fg">
                 {primarySceneLabel}
                 {allSceneLabels.length > 1
                   ? ` · 备选${allSceneLabels.filter((l) => l !== primarySceneLabel).join('、')}`
@@ -650,26 +678,26 @@ export function ProfileView({ userId, defaultDisplayName, onProfileReady }: Prop
               </span>
             </div>
             <div className="flex items-center justify-between gap-3 py-3.5">
-              <span className="shrink-0 text-neutral-400">每周练休</span>
-              <span className="text-right font-bold text-white">
+              <span className="shrink-0 text-muted">每周练休</span>
+              <span className="text-right font-bold text-fg">
                 每周 {trainingWeekdays.length} 练（{weekdayText}）
               </span>
             </div>
             <div className="flex items-center justify-between gap-3 py-3.5">
-              <span className="shrink-0 text-neutral-400">分化循环</span>
-              <span className="text-right font-bold text-[#CCFF00]">{splitLabel}</span>
+              <span className="shrink-0 text-muted">分化循环</span>
+              <span className="text-right font-bold text-accent">{splitLabel}</span>
             </div>
             <div className="flex items-center justify-between gap-3 py-3.5">
-              <span className="shrink-0 text-neutral-400">重点强化</span>
-              <span className="text-right font-bold text-white">
+              <span className="shrink-0 text-muted">重点强化</span>
+              <span className="text-right font-bold text-fg">
                 {focusAreas.length > 0 ? focusAreas.join('、') : '全身均衡'}
               </span>
             </div>
             <div className="flex items-center justify-between gap-3 py-3.5">
-              <span className="shrink-0 text-neutral-400">关节保护</span>
-              <span className="text-right font-bold text-white">
+              <span className="shrink-0 text-muted">关节保护</span>
+              <span className="text-right font-bold text-fg">
                 {injuries.length > 0 ? (
-                  <span className="text-[#FA114F]">{injuries.join('、')}</span>
+                  <span className="text-danger">{injuries.join('、')}</span>
                 ) : (
                   '无特殊伤病'
                 )}
@@ -688,6 +716,10 @@ export function ProfileView({ userId, defaultDisplayName, onProfileReady }: Prop
             修改档案 / 重新定制方案
           </button>
         </section>
+        <TrainingPlanManager userId={userId} onChanged={() => {
+          setProfileRevision((revision) => revision + 1);
+          onPlansChanged?.();
+        }} />
       </div>
     );
   }
@@ -695,25 +727,34 @@ export function ProfileView({ userId, defaultDisplayName, onProfileReady }: Prop
   return (
     <form
       onSubmit={handleSaveAndGenerate}
-      className="mx-auto max-w-2xl space-y-6 sm:apple-card sm:p-8"
+      className={`mx-auto max-w-2xl space-y-6 ${embedded ? '' : 'sm:apple-card sm:p-8'}`}
     >
+      {!hasExistingProfile && step === 0 && onChallengeSignup && (
+        <button type="button" onClick={onChallengeSignup}
+          className="flex min-h-11 w-full items-center justify-between gap-2 rounded-xl border border-accent/35 bg-accent/10 px-3 py-2 text-left text-sm font-bold text-fg">
+          <span>年前减脂大作战</span>
+          <span className="shrink-0 text-xs text-accent">按挑战一键建档</span>
+        </button>
+      )}
       {/* Header + 4-Step Progress Bar */}
       <div>
         <div className="flex items-center justify-between gap-2">
-          <h2 className="text-xl font-black tracking-tight text-white sm:text-2xl">
-            {hasExistingProfile ? '修改档案与重新定制' : '私教初评与档案'}
-          </h2>
+          {!embedded && (
+            <h2 className="text-xl font-black tracking-tight text-fg sm:text-2xl">
+              {hasExistingProfile ? '修改档案与重新定制' : '私教初评与档案'}
+            </h2>
+          )}
           <div className="flex items-center gap-3">
             {hasExistingProfile && (
               <button
                 type="button"
                 onClick={() => setEditingWizard(false)}
-                className="text-xs font-bold text-neutral-400 hover:text-white"
+                className="text-xs font-bold text-muted hover:text-fg"
               >
                 取消
               </button>
             )}
-            <span className="text-xs font-bold text-neutral-400 tabular-nums">
+            <span className="text-xs font-bold text-muted tabular-nums">
               第 {step + 1} / {STEP_LABELS.length} 步
             </span>
           </div>
@@ -727,17 +768,19 @@ export function ProfileView({ userId, defaultDisplayName, onProfileReady }: Prop
               <button
                 key={label}
                 type="button"
+                disabled={!hasExistingProfile && idx > furthestStep}
+                aria-current={active ? 'step' : undefined}
                 onClick={() => goToStep(idx)}
-                className="text-left"
+                className="text-left disabled:cursor-default"
               >
                 <div
                   className={`h-1.5 w-full rounded-full transition ${
-                    active || done ? 'bg-[#CCFF00]' : 'bg-white/10'
+                    active || done ? 'bg-[#CCFF00]' : 'bg-contrast/10'
                   }`}
                 />
                 <div
                   className={`mt-1.5 truncate text-[11px] font-semibold ${
-                    active ? 'text-white' : 'text-neutral-500'
+                    active ? 'text-fg' : 'text-faint'
                   }`}
                 >
                   {label}
@@ -752,7 +795,7 @@ export function ProfileView({ userId, defaultDisplayName, onProfileReady }: Prop
       {step === 0 && (
         <div className="space-y-5">
           <div>
-            <div className="mb-2.5 text-xs font-bold text-neutral-300">你最想达成的目标</div>
+            <div className="mb-2.5 text-xs font-bold text-subtle">你最想达成的目标</div>
             <div className="grid grid-cols-2 gap-2.5">
               {GOAL_CARDS.map((gc) => {
                 const Icon = gc.icon;
@@ -761,19 +804,20 @@ export function ProfileView({ userId, defaultDisplayName, onProfileReady }: Prop
                   <button
                     type="button"
                     key={gc.id}
+                    aria-pressed={active}
                     onClick={() => setGoal(gc.id)}
                     className={`rounded-2xl border p-4 text-left transition active:scale-[0.98] ${
                       active
-                        ? 'border-[#CCFF00] bg-[#CCFF00] text-black'
-                        : 'border-white/10 bg-white/[0.03] text-neutral-300 hover:bg-white/[0.07]'
+                        ? 'border-accent bg-[#CCFF00] text-black'
+                        : 'border-contrast/10 bg-contrast/[0.03] text-subtle hover:bg-contrast/[0.07]'
                     }`}
                   >
-                    <Icon className={`mb-2 h-4 w-4 ${active ? 'text-black' : 'text-neutral-400'}`} />
-                    <div className={`text-sm font-extrabold ${active ? 'text-black' : 'text-white'}`}>
+                    <Icon className={`mb-2 h-4 w-4 ${active ? 'text-black' : 'text-muted'}`} />
+                    <div className={`text-sm font-extrabold ${active ? 'text-black' : 'text-fg'}`}>
                       {gc.label}
                     </div>
                     <div
-                      className={`mt-0.5 text-[11px] ${active ? 'text-black/70' : 'text-neutral-500'}`}
+                      className={`mt-0.5 text-[11px] ${active ? 'text-black/70' : 'text-faint'}`}
                     >
                       {gc.desc}
                     </div>
@@ -784,55 +828,75 @@ export function ProfileView({ userId, defaultDisplayName, onProfileReady }: Prop
           </div>
 
           <div className="grid gap-3.5 sm:grid-cols-2">
+            {!hasExistingProfile && (
+              <div>
+                <label htmlFor="profile-display-name" className="text-xs font-semibold text-muted">怎么称呼你</label>
+                <input
+                  id="profile-display-name"
+                  value={displayName}
+                  onChange={(e) => setDisplayName(e.target.value)}
+                  placeholder="例如：小陈"
+                  required
+                  className="mt-1.5 h-11 w-full rounded-2xl border border-contrast/10 bg-contrast/[0.04] px-4 text-sm font-semibold text-fg outline-none focus:border-accent"
+                />
+              </div>
+            )}
+            <fieldset className="min-w-0">
+              <legend className="text-xs font-semibold text-muted">性别</legend>
+              <div className="mt-1.5 grid grid-cols-4 gap-1.5">
+                {SEX_OPTIONS.map(([value, label]) => {
+                  const selected = sex === value;
+                  return (
+                    <button
+                      key={value}
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => setSex(value)}
+                      className={`flex min-h-11 touch-manipulation select-none items-center justify-center rounded-xl border px-1 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-accent ${
+                        selected
+                          ? 'border-accent bg-[#CCFF00] text-black'
+                          : 'border-contrast/10 bg-contrast/[0.07] text-subtle'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+            </fieldset>
             <div>
-              <label className="text-xs font-semibold text-neutral-400">怎么称呼你</label>
+              <label htmlFor="profile-height" className="text-xs font-semibold text-muted">身高 (cm，可选)</label>
               <input
-                value={displayName}
-                onChange={(e) => setDisplayName(e.target.value)}
-                placeholder="例如：小陈"
-                required
-                className="mt-1.5 h-11 w-full rounded-2xl border border-white/10 bg-white/[0.04] px-4 text-sm font-semibold text-white outline-none focus:border-[#CCFF00]"
-              />
-            </div>
-            <div>
-              <label className="text-xs font-semibold text-neutral-400">性别</label>
-              <select
-                value={sex}
-                onChange={(e) => setSex(e.target.value as 'male' | 'female')}
-                className="mt-1.5 h-11 w-full rounded-2xl border border-white/10 bg-white/[0.04] px-4 text-sm font-semibold text-white outline-none focus:border-[#CCFF00]"
-              >
-                <option value="male">男</option>
-                <option value="female">女</option>
-              </select>
-            </div>
-            <div>
-              <label className="text-xs font-semibold text-neutral-400">身高 (cm)</label>
-              <input
+                id="profile-height"
                 type="number"
+                placeholder="例如：175"
                 value={heightCm}
                 onChange={(e) => setHeightCm(e.target.value)}
-                className="mt-1.5 h-11 w-full rounded-2xl border border-white/10 bg-white/[0.04] px-4 text-sm font-bold text-white tabular-nums outline-none focus:border-[#CCFF00]"
+                className="mt-1.5 h-11 w-full rounded-2xl border border-contrast/10 bg-contrast/[0.04] px-4 text-sm font-bold text-fg tabular-nums outline-none focus:border-accent"
               />
             </div>
             <div>
-              <label className="text-xs font-semibold text-neutral-400">当前体重 (kg)</label>
+              <label htmlFor="profile-weight" className="text-xs font-semibold text-muted">当前体重 (kg)</label>
               <input
+                id="profile-weight"
                 type="number"
                 step="0.1"
+                placeholder="例如：72"
                 value={weightKg}
                 onChange={(e) => setWeightKg(e.target.value)}
                 required
-                className="mt-1.5 h-11 w-full rounded-2xl border border-white/10 bg-white/[0.04] px-4 text-sm font-bold text-white tabular-nums outline-none focus:border-[#CCFF00]"
+                className="mt-1.5 h-11 w-full rounded-2xl border border-contrast/10 bg-contrast/[0.04] px-4 text-sm font-bold text-fg tabular-nums outline-none focus:border-accent"
               />
             </div>
             <div>
-              <label className="text-xs font-semibold text-neutral-400">年龄（选填）</label>
+              <label htmlFor="profile-age" className="text-xs font-semibold text-muted">年龄（选填）</label>
               <input
+                id="profile-age"
                 type="number"
                 value={age}
                 onChange={(e) => setAge(e.target.value)}
                 placeholder="例如：28"
-                className="mt-1.5 h-11 w-full rounded-2xl border border-white/10 bg-white/[0.04] px-4 text-sm font-bold text-white tabular-nums outline-none focus:border-[#CCFF00]"
+                className="mt-1.5 h-11 w-full rounded-2xl border border-contrast/10 bg-contrast/[0.04] px-4 text-sm font-bold text-fg tabular-nums outline-none focus:border-accent"
               />
             </div>
           </div>
@@ -844,8 +908,8 @@ export function ProfileView({ userId, defaultDisplayName, onProfileReady }: Prop
         <div className="space-y-5">
           <div>
             <div className="mb-2.5 flex items-center justify-between">
-              <span className="text-xs font-bold text-neutral-300">平时都在哪些地方练？（可多选）</span>
-              <span className="text-[11px] text-neutral-500">已选 {scenes.length} 项</span>
+              <span className="text-xs font-bold text-subtle">平时都在哪些地方练？（可多选）</span>
+              <span className="text-[11px] text-faint">已选 {scenes.length} 项</span>
             </div>
             <div className="grid gap-2.5 sm:grid-cols-2">
               {SCENE_PRESETS.map((sc) => {
@@ -854,18 +918,19 @@ export function ProfileView({ userId, defaultDisplayName, onProfileReady }: Prop
                   <button
                     key={sc.id}
                     type="button"
+                    aria-pressed={isSelected}
                     onClick={() => toggleScene(sc.id)}
                     className={`rounded-2xl border p-4 text-left transition active:scale-[0.98] ${
                       isSelected
-                        ? 'border-[#CCFF00] bg-[#CCFF00]/12'
-                        : 'border-white/10 bg-white/[0.03] hover:bg-white/[0.06]'
+                        ? 'border-accent bg-[#CCFF00]/12'
+                        : 'border-contrast/10 bg-contrast/[0.03] hover:bg-contrast/[0.06]'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-sm font-bold text-white">{sc.label}</span>
-                      {isSelected && <Check className="h-4 w-4 text-[#CCFF00]" />}
+                      <span className="text-sm font-bold text-fg">{sc.label}</span>
+                      {isSelected && <Check className="h-4 w-4 text-accent" />}
                     </div>
-                    <p className="mt-1 text-[11px] text-neutral-400">{sc.desc}</p>
+                    <p className="mt-1 text-[11px] text-muted">{sc.desc}</p>
                   </button>
                 );
               })}
@@ -873,8 +938,8 @@ export function ProfileView({ userId, defaultDisplayName, onProfileReady }: Prop
           </div>
 
           {scenes.length > 1 && (
-            <div className="rounded-2xl border border-white/[0.08] bg-white/[0.02] p-4">
-              <div className="mb-2.5 text-xs font-bold text-neutral-200">
+            <div className="rounded-2xl border border-contrast/[0.08] bg-contrast/[0.02] p-4">
+              <div className="mb-2.5 text-xs font-bold text-secondary">
                 更偏向以哪边为主？（主课表按它来排，另一边作为随时可切平替）
               </div>
               <div className="flex flex-wrap gap-2">
@@ -886,11 +951,12 @@ export function ProfileView({ userId, defaultDisplayName, onProfileReady }: Prop
                     <button
                       key={sid}
                       type="button"
+                      aria-pressed={active}
                       onClick={() => setPrimaryScene(sid)}
                       className={`rounded-full px-4 py-2 text-xs font-bold transition ${
                         active
                           ? 'bg-[#CCFF00] text-black'
-                          : 'border border-white/10 bg-white/[0.03] text-neutral-300 hover:text-white'
+                          : 'border border-contrast/10 bg-contrast/[0.03] text-subtle hover:text-fg'
                       }`}
                     >
                       {info.label}
@@ -907,8 +973,8 @@ export function ProfileView({ userId, defaultDisplayName, onProfileReady }: Prop
       {step === 2 && (
         <div className="space-y-5">
           <div>
-            <div className="mb-2.5 text-xs font-bold text-neutral-300">
-              每周能稳定练几天？（决定分化方式）
+            <div className="mb-2.5 text-xs font-bold text-subtle">
+              每周能稳定练几天？
             </div>
             <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
               {[
@@ -917,26 +983,24 @@ export function ProfileView({ userId, defaultDisplayName, onProfileReady }: Prop
                 { d: 4, label: '每周 4 练', hint: '标准三分化' },
                 { d: 5, label: '每周 5 练', hint: '高频三分化' },
               ].map((opt) => {
-                const active = daysPerWeek === opt.d;
+                const active = selectedFrequency === opt.d;
                 return (
                   <button
                     key={opt.d}
                     type="button"
-                    onClick={() => {
-                      setDaysPerWeek(opt.d);
-                      setTrainingWeekdays(presetWeekdaysForCount(opt.d));
-                    }}
+                    aria-pressed={active}
+                    onClick={() => selectTrainingFrequency(opt.d)}
                     className={`rounded-2xl border p-3.5 text-left transition ${
                       active
-                        ? 'border-[#CCFF00] bg-[#CCFF00] text-black'
-                        : 'border-white/10 bg-white/[0.03] text-neutral-300 hover:bg-white/[0.07]'
+                        ? 'border-accent bg-[#CCFF00] text-black'
+                        : 'border-contrast/10 bg-contrast/[0.03] text-subtle hover:bg-contrast/[0.07]'
                     }`}
                   >
-                    <div className={`text-sm font-extrabold ${active ? 'text-black' : 'text-white'}`}>
+                    <div className={`text-sm font-extrabold ${active ? 'text-black' : 'text-fg'}`}>
                       {opt.label}
                     </div>
                     <div
-                      className={`mt-0.5 text-[11px] ${active ? 'text-black/70' : 'text-neutral-500'}`}
+                      className={`mt-0.5 text-[11px] ${active ? 'text-black/70' : 'text-faint'}`}
                     >
                       {opt.hint}
                     </div>
@@ -945,46 +1009,54 @@ export function ProfileView({ userId, defaultDisplayName, onProfileReady }: Prop
               })}
             </div>
 
-            <div className="mt-3 rounded-2xl border border-white/[0.08] bg-white/[0.02] p-3.5">
+            <div className="mt-3 rounded-2xl border border-contrast/[0.08] bg-contrast/[0.02] p-3.5">
               <div className="mb-2 flex items-center justify-between text-[11px]">
-                <span className="font-bold text-neutral-300">
-                  每周哪几天练？（未勾选为休息恢复日，可自由调整）
-                </span>
-                <span className="text-neutral-500 tabular-nums">
-                  练 {trainingWeekdays.length} 休 {7 - trainingWeekdays.length}
+                <span className="font-bold text-subtle">每周安排</span>
+                <span className="text-faint tabular-nums">
+                  {selectedFrequency ? `${selectedFrequency} 天训练 · ${7 - selectedFrequency} 天休息` : '尚未选择'}
                 </span>
               </div>
               <div className="grid grid-cols-7 gap-1.5">
                 {WEEKDAY_OPTIONS.map((wd) => {
                   const active = trainingWeekdays.includes(wd.id);
+                  const pending = swapWeekday === wd.id;
+                  const label = pending ? '待换' : active ? '训练' : selectedFrequency ? '休息' : '—';
                   return (
                     <button
                       key={wd.id}
                       type="button"
-                      onClick={() => toggleWeekday(wd.id)}
-                      className={`flex flex-col items-center rounded-xl py-2 text-xs font-bold transition ${
-                        active
-                          ? 'bg-[#CCFF00] text-black'
-                          : 'border border-white/10 bg-white/[0.03] text-neutral-400 hover:text-white'
+                      aria-label={`${wd.label}，${label}`}
+                      aria-pressed={active}
+                      disabled={!canSwapWeekdays}
+                      onClick={() => selectWeekday(wd.id)}
+                      className={`flex min-h-11 flex-col items-center justify-center rounded-xl border py-1 text-xs font-bold transition ${
+                        pending
+                          ? 'border-accent bg-[#CCFF00]/15 text-accent'
+                          : active
+                            ? 'border-accent bg-[#CCFF00] text-black'
+                            : 'border-contrast/10 bg-contrast/[0.03] text-muted enabled:hover:text-fg'
                       }`}
                     >
                       <span>{wd.short}</span>
-                      <span
-                        className={`mt-0.5 text-[9px] font-semibold ${
-                          active ? 'text-black/70' : 'text-neutral-500'
-                        }`}
-                      >
-                        {active ? '练' : '休'}
-                      </span>
+                      <span className="mt-0.5 whitespace-nowrap text-[9px] font-semibold opacity-80">{label}</span>
                     </button>
                   );
                 })}
               </div>
+              <p aria-live="polite" className="mt-2.5 text-xs leading-relaxed text-muted">
+                {swapDayLabel
+                  ? `已选${swapDayLabel}，点一个${swapTarget}互换。再点${swapDayLabel}可取消。`
+                  : canSwapWeekdays
+                    ? '先点要调整的日期，再点一天和它互换。'
+                    : selectedFrequency
+                      ? '调整训练频率后，可以交换训练日和休息日。'
+                      : '选好训练频率，就会看到推荐的训练日和休息日。'}
+              </p>
             </div>
 
             {trainingWeekdays.length === 3 && (
-              <div className="mt-3 rounded-2xl border border-white/[0.08] bg-white/[0.02] p-3.5">
-                <div className="mb-2 text-[11px] font-bold text-neutral-300">
+              <div className="mt-3 rounded-2xl border border-contrast/[0.08] bg-contrast/[0.02] p-3.5">
+                <div className="mb-2 text-[11px] font-bold text-subtle">
                   每周 3 练，你更喜欢哪种循环方式？
                 </div>
                 <div className="grid gap-2 sm:grid-cols-2">
@@ -1005,18 +1077,19 @@ export function ProfileView({ userId, defaultDisplayName, onProfileReady }: Prop
                       <button
                         key={opt.id}
                         type="button"
+                        aria-pressed={active}
                         onClick={() => setSplitPreference(opt.id)}
                         className={`rounded-xl border p-3 text-left transition ${
                           active
-                            ? 'border-[#CCFF00] bg-[#CCFF00]/12'
-                            : 'border-white/10 bg-white/[0.02] hover:bg-white/[0.05]'
+                            ? 'border-accent bg-[#CCFF00]/12'
+                            : 'border-contrast/10 bg-contrast/[0.02] hover:bg-contrast/[0.05]'
                         }`}
                       >
-                        <div className="flex items-center justify-between gap-2 text-xs font-bold text-white">
+                        <div className="flex items-center justify-between gap-2 text-xs font-bold text-fg">
                           <span>{opt.title}</span>
-                          {active && <Check className="h-3.5 w-3.5 shrink-0 text-[#CCFF00]" />}
+                          {active && <Check className="h-3.5 w-3.5 shrink-0 text-accent" />}
                         </div>
-                        <p className="mt-1 text-[11px] leading-relaxed text-neutral-400">
+                        <p className="mt-1 text-[11px] leading-relaxed text-muted">
                           {opt.desc}
                         </p>
                       </button>
@@ -1027,7 +1100,7 @@ export function ProfileView({ userId, defaultDisplayName, onProfileReady }: Prop
             )}
 
             {trainingWeekdays.length >= 4 && (
-              <div className="mt-2.5 px-1 text-[11px] text-neutral-400">
+              <div className="mt-2.5 px-1 text-[11px] text-muted">
                 每周 {trainingWeekdays.length} 练将采用「推 / 拉 / 下肢」3 日顺延轮转（如本周 推-拉-腿-推，下周 拉-腿-推-拉），让每个部位每{' '}
                 {trainingWeekdays.length === 4 ? '5' : '4'} 天刺激一次。
               </div>
@@ -1035,7 +1108,7 @@ export function ProfileView({ userId, defaultDisplayName, onProfileReady }: Prop
           </div>
 
           <div>
-            <div className="mb-2 text-xs font-bold text-neutral-300">每次训练可用时长</div>
+            <div className="mb-2 text-xs font-bold text-subtle">每次训练可用时长</div>
             <div className="grid grid-cols-3 gap-2.5">
               {[
                 { m: 40, label: '30–45 分钟', hint: '精简高效' },
@@ -1047,15 +1120,16 @@ export function ProfileView({ userId, defaultDisplayName, onProfileReady }: Prop
                   <button
                     key={opt.m}
                     type="button"
+                    aria-pressed={active}
                     onClick={() => setSessionDurationMin(opt.m)}
                     className={`rounded-2xl border p-3 text-left transition ${
                       active
-                        ? 'border-[#CCFF00] bg-[#CCFF00]/15 text-white'
-                        : 'border-white/10 bg-white/[0.03] text-neutral-400 hover:text-white'
+                        ? 'border-accent bg-[#CCFF00]/15 text-fg'
+                        : 'border-contrast/10 bg-contrast/[0.03] text-muted hover:text-fg'
                     }`}
                   >
                     <div className="text-xs font-bold">{opt.label}</div>
-                    <div className="mt-0.5 text-[10px] text-neutral-500">{opt.hint}</div>
+                    <div className="mt-0.5 text-[10px] text-faint">{opt.hint}</div>
                   </button>
                 );
               })}
@@ -1064,10 +1138,10 @@ export function ProfileView({ userId, defaultDisplayName, onProfileReady }: Prop
 
           <div>
             <div className="mb-2 flex items-center justify-between gap-2">
-              <span className="text-xs font-bold text-neutral-300">
+              <span className="text-xs font-bold text-subtle">
                 想重点强化的部位（选填，不选则全身均衡安排）
               </span>
-              <span className="shrink-0 text-[11px] text-neutral-500">
+              <span className="shrink-0 text-[11px] text-faint">
                 {focusAreas.length}/3
               </span>
             </div>
@@ -1090,7 +1164,7 @@ export function ProfileView({ userId, defaultDisplayName, onProfileReady }: Prop
                     className={`rounded-full px-4 py-2 text-xs font-bold transition ${
                       active
                         ? 'bg-[#CCFF00] text-black'
-                        : 'border border-white/10 bg-white/[0.03] text-neutral-400 hover:text-white'
+                        : 'border border-contrast/10 bg-contrast/[0.03] text-muted hover:text-fg'
                     }`}
                   >
                     {area}
@@ -1106,7 +1180,7 @@ export function ProfileView({ userId, defaultDisplayName, onProfileReady }: Prop
       {step === 3 && (
         <div className="space-y-5">
           <div>
-            <div className="mb-2.5 text-xs font-bold text-neutral-300">你目前的训练基础</div>
+            <div className="mb-2.5 text-xs font-bold text-subtle">你目前的训练基础</div>
             <div className="grid gap-2.5 sm:grid-cols-3">
               {[
                 { id: 'beginner' as const, label: '新手入门', desc: '0–6个月，先学发力与安全模式' },
@@ -1118,15 +1192,16 @@ export function ProfileView({ userId, defaultDisplayName, onProfileReady }: Prop
                   <button
                     key={opt.id}
                     type="button"
+                    aria-pressed={active}
                     onClick={() => setLevel(opt.id)}
                     className={`rounded-2xl border p-4 text-left transition ${
                       active
-                        ? 'border-[#CCFF00] bg-[#CCFF00]/15'
-                        : 'border-white/10 bg-white/[0.03] hover:bg-white/[0.06]'
+                        ? 'border-accent bg-[#CCFF00]/15'
+                        : 'border-contrast/10 bg-contrast/[0.03] hover:bg-contrast/[0.06]'
                     }`}
                   >
-                    <div className="text-sm font-bold text-white">{opt.label}</div>
-                    <div className="mt-1 text-[11px] text-neutral-400">{opt.desc}</div>
+                    <div className="text-sm font-bold text-fg">{opt.label}</div>
+                    <div className="mt-1 text-[11px] text-muted">{opt.desc}</div>
                   </button>
                 );
               })}
@@ -1134,7 +1209,7 @@ export function ProfileView({ userId, defaultDisplayName, onProfileReady }: Prop
           </div>
 
           <div>
-            <div className="mb-2.5 text-xs font-bold text-[#FA114F]">
+            <div className="mb-2.5 text-xs font-bold text-danger">
               有没有以下关节不适或旧伤？（选填，会自动开启针对性热身与动作保护）
             </div>
             <div className="flex flex-wrap gap-2">
@@ -1145,8 +1220,8 @@ export function ProfileView({ userId, defaultDisplayName, onProfileReady }: Prop
                   onClick={() => toggleItem(injuries, item, setInjuries)}
                   className={`rounded-full px-4 py-2 text-xs font-bold transition ${
                     injuries.includes(item)
-                      ? 'bg-[#FA114F] text-white'
-                      : 'border border-white/10 bg-white/[0.03] text-neutral-400 hover:text-white'
+                      ? 'bg-[#FA114F] text-black'
+                      : 'border border-contrast/10 bg-contrast/[0.03] text-muted hover:text-fg'
                   }`}
                 >
                   {item}
@@ -1158,12 +1233,12 @@ export function ProfileView({ userId, defaultDisplayName, onProfileReady }: Prop
       )}
 
       {/* Navigation Footer */}
-      <div className="flex items-center justify-between border-t border-white/[0.08] pt-5">
+      <div className={`flex items-center justify-between border-t border-contrast/[0.08] ${embedded ? sheetActions : 'pt-5'}`}>
         {step > 0 ? (
           <button
             type="button"
-            onClick={() => setStep((s) => s - 1)}
-            className="inline-flex items-center gap-1.5 rounded-full border border-white/15 px-5 py-2.5 text-xs font-bold text-white transition hover:bg-white/10"
+            onClick={() => goToStep(step - 1)}
+            className="inline-flex items-center gap-1.5 rounded-full border border-contrast/15 px-5 py-2.5 text-xs font-bold text-fg transition hover:bg-contrast/10"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             <span>上一步</span>
@@ -1180,7 +1255,7 @@ export function ProfileView({ userId, defaultDisplayName, onProfileReady }: Prop
                 type="button"
                 disabled={savingOnly}
                 onClick={handleSaveProfileOnly}
-                className="rounded-full border border-white/15 px-4 py-2.5 text-xs font-bold text-neutral-200 transition hover:bg-white/10 disabled:opacity-50"
+                className="rounded-full border border-contrast/15 px-4 py-2.5 text-xs font-bold text-secondary transition hover:bg-contrast/10 disabled:opacity-50"
               >
                 {savingOnly ? '保存中...' : '仅保存档案'}
               </button>
@@ -1206,7 +1281,7 @@ export function ProfileView({ userId, defaultDisplayName, onProfileReady }: Prop
                 type="button"
                 disabled={savingOnly}
                 onClick={handleSaveProfileOnly}
-                className="rounded-full border border-white/15 px-5 py-3 text-xs font-bold text-neutral-200 transition hover:bg-white/10 disabled:opacity-50"
+                className="rounded-full border border-contrast/15 px-5 py-3 text-xs font-bold text-secondary transition hover:bg-contrast/10 disabled:opacity-50"
               >
                 {savingOnly ? '保存中...' : '仅保存档案'}
               </button>

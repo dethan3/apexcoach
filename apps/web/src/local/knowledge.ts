@@ -55,10 +55,15 @@ const bookContentCache = new Map<string, string>();
 
 export async function loadKnowledgeBundle(): Promise<StaticKnowledgeBundle> {
   if (!bundlePromise) {
-    bundlePromise = fetch('/knowledge-index.json').then(async (res) => {
-      if (!res.ok) throw new Error('无法加载本地知识包');
-      return (await res.json()) as StaticKnowledgeBundle;
-    });
+    bundlePromise = fetch('/knowledge-index.json')
+      .then(async (res) => {
+        if (!res.ok) throw new Error('无法加载本地知识包');
+        return (await res.json()) as StaticKnowledgeBundle;
+      })
+      .catch((error: unknown) => {
+        bundlePromise = null;
+        throw error;
+      });
   }
   return bundlePromise;
 }
@@ -115,6 +120,11 @@ export function resolveCardVideoDemo(
     if (!fallback) fallback = demo;
   }
   return fallback;
+}
+
+export async function lookupCardVideoDemo(cardId: string): Promise<VideoDemoLink | undefined> {
+  const bundle = await loadKnowledgeBundle();
+  return resolveCardVideoDemo(bundle, bundle.cards.find((card) => card.card_id === cardId));
 }
 
 function tokenizeQuery(q: string): string[] {

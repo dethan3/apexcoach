@@ -3,6 +3,8 @@
  * Body Metrics, and 10-Day / 4-Week Progress Verification Reports.
  */
 
+import type { ProfileSex } from './schemas.js';
+
 export interface VideoDemoLink {
   video_id: string;
   platform: string;
@@ -187,7 +189,7 @@ export interface PlannedMeal {
 
 export interface NutritionPlanPayload {
   weight_kg: number;
-  sex: 'male' | 'female';
+  sex: ProfileSex;
   goal: 'fat_loss' | 'bulking' | 'recomp' | 'strength' | 'rehab';
   weekly_training_hours: number;
   training_day: MacroTargets;
@@ -196,10 +198,10 @@ export interface NutritionPlanPayload {
   meals: PlannedMeal[];
   rest_day_meals?: PlannedMeal[];
   high_carb_meals?: PlannedMeal[];
-  hydration_liters: [number, number];
+  hydration_liters: [number, number] | null;
   hydration_cutoff: string;
-  daily_salt_g: number;
-  preworkout_salt_g: number;
+  daily_salt_g: number | null;
+  preworkout_salt_g: number | null;
   vegetables_g: [number, number];
   supplements: Array<{ name: string; dosage: string; timing: string; note: string }>;
   execution_rules?: Array<{ title: string; detail: string; citation?: string }>;

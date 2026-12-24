@@ -5,6 +5,7 @@ import type {
   MacroTargets,
   NutritionPlanPayload,
   PlannedMeal,
+  ProfileSex,
   WorkoutSetRecord,
 } from '@apexcoach/shared';
 
@@ -326,14 +327,27 @@ function buildThreeMeals(target: MacroTargets): PlannedMeal[] {
 }
 
 export function calculateNutritionPlan(input: {
-  sex: 'male' | 'female';
+  sex: ProfileSex;
   weight_kg: number;
   goal: 'fat_loss' | 'bulking' | 'recomp' | 'strength' | 'rehab';
   weekly_training_hours: number;
   body_type?: BodyType;
   rest_day_carb_reduction?: number;
 }): NutritionPlanPayload {
-  const { c, p, f } = selectCoefficients(input);
+  const usesSexEstimate = input.sex === 'male' || input.sex === 'female';
+  let coefficients: ReturnType<typeof selectCoefficients>;
+  if (input.sex === 'male' || input.sex === 'female') {
+    coefficients = selectCoefficients({ ...input, sex: input.sex });
+  } else {
+    const male = selectCoefficients({ ...input, sex: 'male' });
+    const female = selectCoefficients({ ...input, sex: 'female' });
+    coefficients = {
+      c: (male.c + female.c) / 2,
+      p: (male.p + female.p) / 2,
+      f: (male.f + female.f) / 2,
+    };
+  }
+  const { c, p, f } = coefficients;
   const training_day = buildMacroTargets(input.weight_kg, c, p, f);
   const restReduction = input.rest_day_carb_reduction ?? 0.33;
   const restC = Math.max(1.5, c * (1 - restReduction));
@@ -345,8 +359,9 @@ export function calculateNutritionPlan(input: {
   const rest_day_meals = buildThreeMeals(rest_day);
   const high_carb_meals = high_carb_refeed_day ? buildThreeMeals(high_carb_refeed_day) : undefined;
 
-  const hydration_liters: [number, number] = input.sex === 'male' ? [3.0, 4.0] : [2.0, 3.0];
-  const daily_salt_g = input.sex === 'male' ? 7 : 5;
+  const hydration_liters: [number, number] | null =
+    input.sex === 'male' ? [3.0, 4.0] : input.sex === 'female' ? [2.0, 3.0] : null;
+  const daily_salt_g = input.sex === 'male' ? 7 : input.sex === 'female' ? 5 : null;
 
   const supplements = [
     {
@@ -355,13 +370,16 @@ export function calculateNutritionPlan(input: {
       timing: '练后随碳水正餐或练前服用，每日持续不间断',
       note: '增肌/减脂期均推荐，储水在肌细胞内保代谢与神经募集',
     },
-    {
+  ];
+
+  if (usesSexEstimate) {
+    supplements.push({
       name: '电解质 / 练前补盐',
       dosage: '500ml水 + 2g食盐（出汗多可加电解质兑1–1.5L水）',
       timing: '力量训练前及练中小口啜饮',
       note: '维持渗透压防抽筋、提升泵感；练腿防低血糖可配运动饮料',
-    },
-  ];
+    });
+  }
 
   if (input.goal === 'fat_loss') {
     supplements.push({
@@ -408,7 +426,7 @@ export function calculateNutritionPlan(input: {
     hydration_liters,
     hydration_cutoff: '20:00 前饮毕（避免起夜打断深睡眠）',
     daily_salt_g,
-    preworkout_salt_g: 2,
+    preworkout_salt_g: usesSexEstimate ? 2 : null,
     vegetables_g: [500, 800],
     supplements,
     execution_rules,

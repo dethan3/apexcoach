@@ -9,13 +9,17 @@ import type {
 } from '@apexcoach/shared';
 import { assessFatigue, calculateSessionVolume, estimateOneRepMax } from './calculators';
 
+import type { ScheduledCardio } from './fatLossChallenge';
+
+type CardioForDate = (date: string, afterStrength: boolean) => ScheduledCardio | null;
+
 const WEEKDAY_LABELS = ['', '周一', '周二', '周三', '周四', '周五', '周六', '周日'];
 
 function round1(n: number): number {
   return Math.round(n * 10) / 10;
 }
 
-function toLocalIsoDate(d: Date): string {
+export function toLocalIsoDate(d = new Date()): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
@@ -27,7 +31,7 @@ function shortDayLabel(dayLabel: string): string {
   return dayLabel.split('：')[0] ?? dayLabel.slice(0, 4);
 }
 
-function inferTrainingWeekdays(plan: TrainingPlanRecord): number[] {
+export function inferTrainingWeekdays(plan: TrainingPlanRecord): number[] {
   const raw = plan.payload.training_weekdays;
   if (Array.isArray(raw) && raw.length > 0) {
     return Array.from(new Set(raw))
@@ -42,18 +46,102 @@ function inferTrainingWeekdays(plan: TrainingPlanRecord): number[] {
   return [1, 2, 3, 4, 5, 6];
 }
 
+export interface CalendarWorkout {
+  plan_id: string;
+  plan_title: string;
+  day_index: number;
+  day_label: string;
+  focus: string;
+  short_label: string;
+  completed: boolean;
+}
+
+export type TrainingCalendarDay = CalendarDaySlot & { workouts: CalendarWorkout[]; cardio: ScheduledCardio | null };
+
+export function buildTrainingCalendar(
+  plans: TrainingPlanRecord[],
+  sessions: WorkoutSessionRecord[],
+  now = new Date(),
+  cardioForDate?: CardioForDate,
+): TrainingCalendarDay[] {
+  const today = toLocalIsoDate(now);
+  const todayWeekday = now.getDay() || 7;
+  const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (todayWeekday - 1));
+  const sources = plans.filter((plan) => plan.payload.days.length > 0).map((plan) => ({
+    plan, weekdays: new Set(inferTrainingWeekdays(plan)), slot: 0,
+  }));
+
+  return Array.from({ length: 7 }, (_, index) => {
+    const weekday = index + 1;
+    const date = toLocalIsoDate(new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + index));
+    const logged = sessions.filter((session) => session.session_date === date);
+    const workouts: CalendarWorkout[] = [];
+    for (const source of sources) {
+      if (!source.weekdays.has(weekday)) continue;
+      const day = source.plan.payload.days[source.slot % source.plan.payload.days.length]!;
+      source.slot++;
+      workouts.push({
+        plan_id: source.plan.plan_id,
+        plan_title: source.plan.title,
+        day_index: day.day_index,
+        day_label: day.day_label,
+        focus: day.focus,
+        short_label: shortDayLabel(day.day_label),
+        completed: logged.some((session) => session.plan_id === source.plan.plan_id
+          || (sources.length === 1 && session.plan_id === null)),
+      });
+    }
+    const first = workouts[0];
+    const cardio = cardioForDate?.(date, workouts.length > 0) ?? null;
+    return {
+      date,
+      weekday,
+      weekday_label: WEEKDAY_LABELS[weekday]!,
+      is_today: date === today,
+      is_rest_day: workouts.length === 0 && !cardio,
+      completed: cardio
+        ? cardio.loggedMinutes !== null && workouts.every((workout) => workout.completed)
+        : workouts.length ? workouts.every((workout) => workout.completed) : logged.length > 0,
+      day_index: first?.day_index ?? null,
+      day_label: first?.day_label ?? null,
+      short_label: workouts.length > 1 ? `${workouts.length} 套` : first?.short_label ?? (cardio ? '有氧' : '休息'),
+      workouts,
+      cardio,
+    };
+  });
+}
+
 export function buildLocalTodayPreview(
-  activePlan: TrainingPlanRecord | null,
+  activePlans: TrainingPlanRecord[],
   recentLogs: DailyLogRecord[],
   recentSessions: WorkoutSessionRecord[],
   preferredDayIndex?: number,
+  preferredPlanId?: string,
+  cardioForDate?: CardioForDate,
 ) {
   const fatigue = assessFatigue(recentLogs);
   const now = new Date();
   const todayDate = toLocalIsoDate(now);
-  const todayIsoWeekday = now.getDay() === 0 ? 7 : now.getDay();
+  const todayIsoWeekday = now.getDay() || 7;
+  const weekly_calendar = buildTrainingCalendar(activePlans, recentSessions, now, cardioForDate);
+  const todaySlot = weekly_calendar.find((day) => day.is_today);
+  const today_workouts = todaySlot?.workouts ?? [];
+  const today_cardio = todaySlot?.cardio ?? null;
+  const upcoming = today_workouts.find((workout) => !workout.completed) ?? today_workouts[0];
+  const activePlan = activePlans.find((plan) => plan.plan_id === preferredPlanId && plan.payload.days.length)
+    ?? activePlans.find((plan) => plan.plan_id === upcoming?.plan_id)
+    ?? activePlans.find((plan) => plan.payload.days.length);
 
-  if (!activePlan || activePlan.payload.days.length === 0) {
+  const available_days = activePlans.flatMap((plan) => plan.payload.days.map((day) => ({
+    plan_id: plan.plan_id,
+    plan_title: plan.title,
+    day_index: day.day_index,
+    day_label: day.day_label,
+    focus: day.focus,
+  })));
+  const isTodayRestDay = today_workouts.length === 0;
+  const todayAssignedDayIndex = today_workouts.find((workout) => workout.plan_id === activePlan?.plan_id)?.day_index;
+  if (!activePlan) {
     return {
       fatigue,
       has_active_plan: false,
@@ -63,8 +151,10 @@ export function buildLocalTodayPreview(
       today_weekday_label: WEEKDAY_LABELS[todayIsoWeekday]!,
       is_today_rest_day: false,
       today_completed: false,
-      weekly_calendar: [] as CalendarDaySlot[],
-      available_days: [] as Array<{ day_index: number; day_label: string; focus: string }>,
+      weekly_calendar: weekly_calendar.some((day) => day.cardio) ? weekly_calendar : [],
+      today_workouts,
+      today_cardio,
+      available_days,
       next_day: null,
       exercise_targets: {} as Record<
         string,
@@ -73,65 +163,10 @@ export function buildLocalTodayPreview(
     };
   }
 
-  const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (todayIsoWeekday - 1));
-  const trainingWeekdays = new Set(inferTrainingWeekdays(activePlan));
-  const completedDates = new Set(recentSessions.map((s) => s.session_date));
   const days = activePlan.payload.days;
-
-  let slotCounter = 0;
-  let isTodayRestDay = false;
-  let todayAssignedDayIndex: number | null = null;
-  const weekly_calendar: CalendarDaySlot[] = [];
-
-  for (let i = 0; i < 7; i++) {
-    const d = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + i);
-    const isoDate = toLocalIsoDate(d);
-    const weekday = i + 1;
-    const isToday = isoDate === todayDate;
-    const isTrain = trainingWeekdays.has(weekday);
-    const completed = completedDates.has(isoDate);
-
-    if (isTrain) {
-      const assigned = days[slotCounter % days.length]!;
-      slotCounter++;
-      if (isToday) {
-        isTodayRestDay = false;
-        todayAssignedDayIndex = assigned.day_index;
-      }
-      weekly_calendar.push({
-        date: isoDate,
-        weekday,
-        weekday_label: WEEKDAY_LABELS[weekday]!,
-        is_today: isToday,
-        is_rest_day: false,
-        completed,
-        day_index: assigned.day_index,
-        day_label: assigned.day_label,
-        short_label: shortDayLabel(assigned.day_label),
-      });
-    } else {
-      if (isToday) isTodayRestDay = true;
-      weekly_calendar.push({
-        date: isoDate,
-        weekday,
-        weekday_label: WEEKDAY_LABELS[weekday]!,
-        is_today: isToday,
-        is_rest_day: true,
-        completed,
-        day_index: null,
-        day_label: null,
-        short_label: '休息',
-      });
-    }
-  }
-
-  const available_days = days.map((d) => ({
-    day_index: d.day_index,
-    day_label: d.day_label,
-    focus: d.focus,
-  }));
-
-  const lastPlanned = recentSessions.find((s) => s.day_index != null);
+  const routineSessions = recentSessions.filter((session) => session.plan_id === activePlan.plan_id
+    || (activePlans.length === 1 && session.plan_id === null));
+  const lastPlanned = routineSessions.find((s) => s.day_index != null);
   let nextDayIndex = days[0]!.day_index;
   if (preferredDayIndex != null && days.some((d) => d.day_index === preferredDayIndex)) {
     nextDayIndex = preferredDayIndex;
@@ -196,8 +231,10 @@ export function buildLocalTodayPreview(
     today_date: todayDate,
     today_weekday_label: WEEKDAY_LABELS[todayIsoWeekday]!,
     is_today_rest_day: isTodayRestDay,
-    today_completed: completedDates.has(todayDate),
+    today_completed: routineSessions.some((session) => session.session_date === todayDate),
     weekly_calendar,
+    today_workouts,
+    today_cardio,
     available_days,
     next_day: nextDay,
     exercise_targets,

@@ -1,314 +1,230 @@
-import {
-  ArrowRight,
-  ArrowLeftRight,
-  BookOpen,
-  Check,
-  MessageSquareText,
-  Play,
-  ShieldAlert,
-  Utensils,
-} from 'lucide-react';
-import { ActivityRings } from '../components/ActivityRings';
+import { useRef, useState } from 'react';
+import { ArrowLeft, ArrowRight, Calendar, Dumbbell, TrendingUp } from 'lucide-react';
 
-interface Props {
-  stats?: {
-    cards: number;
-    videos: number;
-    concepts: number;
-  } | null;
-  onStart: () => void;
-  onExploreWiki: () => void;
-}
-
-const STEPS = [
+const SLIDES = [
   {
-    num: '01',
-    title: '1 分钟私教初评',
-    desc: '结合你的目标、每周可练天数、现有器械与关节旧伤，拒绝千人一面模板。',
+    title: '你的健身训练助手',
+    description: '安排每周课表，记录每组重量和次数，回看自己的训练进步。',
+    Illustration: WelcomeIllustration,
   },
   {
-    num: '02',
-    title: '横滑跟练与随时平替',
-    desc: '单手左右滑动切动作，器械排队或家里没有时一键切换同部位平替与 B站示范。',
+    title: '安排每周训练',
+    description: '按你的训练目标、现有器械和每周可练天数，排好训练和休息。',
+    Illustration: ScheduleIllustration,
   },
   {
-    num: '03',
-    title: '看见真实力量增长',
-    desc: '自动追踪 1RM 估算与体重趋势，周期性微调容量，告别盲练与平台期。',
+    title: '记录每一组',
+    description: '记下重量和次数，完成一组就开始休息计时。下次练时还能对照上一次的记录。',
+    Illustration: SetIllustration,
+  },
+  {
+    title: '看见训练进步',
+    description: '回看力量、训练容量和体重的变化，了解这段时间练得怎么样。',
+    Illustration: ProgressIllustration,
   },
 ];
 
-export function LandingView({ stats, onStart, onExploreWiki }: Props) {
+function WelcomeIllustration() {
   return (
-    <div className="space-y-12 pb-10">
-      {/* Hero: Editorial Left/Center Copy + Athletic Showcase Card */}
-      <section className="grid items-center gap-8 pt-2 lg:grid-cols-12 lg:gap-10">
-        <div className="space-y-6 text-center lg:col-span-5 lg:text-left">
-          <h1 className="text-4xl font-black leading-[1.08] tracking-tight text-white sm:text-5xl">
-            真正懂你的
-            <br />
-            <span className="text-[#CCFF00]">智能健身私教</span>
-          </h1>
+    <div className="relative grid h-46 place-items-center sm:h-52">
+      <div className="absolute size-39 rounded-full border border-accent/15 bg-[#CCFF00]/5" />
+      <div className="absolute size-31 rounded-full border border-accent/25" />
+      <img src="/pwa-icon.svg?v=2" alt="" className="intro-brand relative size-22 rounded-[26px] shadow-2xl" />
+    </div>
+  );
+}
 
-          <p className="mx-auto max-w-md text-sm leading-relaxed text-neutral-400 sm:text-base lg:mx-0">
-            量身定制课表、精准三餐配比、动作视频对照与力量趋势追踪，让每一次训练都安全、可控、看得见进步。
-          </p>
-
-          <div className="flex flex-wrap items-center justify-center gap-3 pt-1 lg:justify-start">
-            <button
-              onClick={onStart}
-              className="volt-btn inline-flex items-center gap-2 rounded-full px-7 py-3.5 text-sm font-black transition active:scale-95"
-            >
-              <span>开始 1 分钟初评</span>
-              <ArrowRight className="h-4 w-4" />
-            </button>
-            <button
-              onClick={onExploreWiki}
-              className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/[0.04] px-6 py-3.5 text-sm font-bold text-white transition hover:bg-white/10"
-            >
-              <BookOpen className="h-4 w-4" />
-              <span>浏览百科</span>
-            </button>
-          </div>
-
-          <div className="flex items-center justify-center gap-6 pt-2 text-xs text-neutral-400 tabular-nums lg:justify-start">
-            <div>
-              <span className="text-lg font-black text-white">{stats?.cards ?? 232}</span>{' '}
-              动作与康复卡
-            </div>
-            <div>
-              <span className="text-lg font-black text-white">{stats?.videos ?? 127}</span>{' '}
-              期视频示范
-            </div>
-            <div>
-              <span className="text-lg font-black text-white">8</span> 本专题手册
-            </div>
-          </div>
+function ScheduleIllustration() {
+  return (
+    <>
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 text-sm font-bold">
+          <Calendar className="size-4 text-accent" />
+          一周课表
         </div>
-
-        {/* Right Athletic Showcase Stage Card */}
-        <div className="lg:col-span-7">
-          <div className="nike-hero relative overflow-hidden p-6 shadow-2xl sm:p-8">
-            <div className="pointer-events-none absolute -right-20 -top-20 h-64 w-64 rounded-full bg-[#CCFF00]/12 blur-3xl" />
-
-            {/* Top Row: Session Rhythm */}
-            <div className="relative flex items-center justify-between gap-3">
-              <div>
-                <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-400">
-                  <span className="h-2 w-2 rounded-full bg-emerald-400" />
-                  <span>状态良好 · 恢复度 92%</span>
-                </div>
-                <div className="mt-1.5 text-lg font-black tracking-tight text-white sm:text-xl">
-                  上肢推拉 · 45 分钟高效课
-                </div>
-              </div>
-              <span className="shrink-0 rounded-full border border-white/10 bg-white/[0.05] px-3 py-1 text-[11px] font-bold text-neutral-300">
-                居家 / 健身房均可
-              </span>
+        <span className="text-xs font-semibold text-muted">每周 3 练</span>
+      </div>
+      <div className="grid grid-cols-7 gap-1">
+        {['一', '二', '三', '四', '五', '六', '日'].map((day, index) => {
+          const trainingDay = index === 0 || index === 2 || index === 4;
+          return (
+            <div
+              key={day}
+              className={`flex h-11 flex-col items-center justify-center gap-0.5 rounded-lg text-xs font-bold ${
+                trainingDay ? 'bg-[#CCFF00] text-black' : 'bg-contrast/[0.07] text-muted'
+              }`}
+            >
+              <span>{day}</span>
+              <span className="text-[10px] font-medium">{trainingDay ? '练' : '休'}</span>
             </div>
-
-            {/* Center Visual Focal Point: Big Rings + Bold Telemetry */}
-            <div className="relative mt-6 flex flex-col items-center gap-6 rounded-3xl border border-white/[0.08] bg-white/[0.03] p-5 sm:flex-row sm:justify-between sm:p-6">
-              <div className="flex items-center gap-5">
-                <ActivityRings workoutPct={78} nutritionPct={88} readinessPct={92} size={108} />
-                <div className="space-y-2.5 tabular-nums">
-                  <div>
-                    <div className="text-[11px] font-medium text-neutral-400">今日有效容量</div>
-                    <div className="text-2xl font-black text-white sm:text-3xl">
-                      3,840 <span className="text-xs font-semibold text-neutral-400">kg</span>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-4 text-xs">
-                    <div>
-                      <span className="text-neutral-400">完成 </span>
-                      <span className="font-extrabold text-[#CCFF00]">12/15 组</span>
-                    </div>
-                    <div>
-                      <span className="text-neutral-400">热量 </span>
-                      <span className="font-extrabold text-white">2,180 kcal</span>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Minimal Upward Strength Trend Sparkline */}
-              <div className="flex w-full items-center justify-between rounded-2xl border border-white/[0.07] bg-white/[0.03] px-4 py-3 sm:w-44 sm:flex-col sm:items-start sm:gap-2">
-                <div>
-                  <div className="text-[10px] font-semibold text-neutral-400">4 周力量趋势</div>
-                  <div className="text-base font-black text-[#CCFF00] tabular-nums">+8.5% 1RM</div>
-                </div>
-                <svg viewBox="0 0 120 36" className="h-9 w-24 sm:w-full" fill="none">
-                  <path
-                    d="M4 30 C 26 28, 36 22, 54 20 C 74 17, 92 12, 116 5"
-                    stroke="#CCFF00"
-                    strokeWidth="2.5"
-                    strokeLinecap="round"
-                  />
-                  <circle cx="116" cy="5" r="3.5" fill="#CCFF00" />
-                </svg>
-              </div>
-            </div>
-
-            {/* Bottom Row: Clean Coach Highlights */}
-            <div className="relative mt-4 grid gap-2.5 sm:grid-cols-2">
-              <div className="flex items-center justify-between rounded-2xl border border-white/[0.08] bg-white/[0.03] px-4 py-3">
-                <div>
-                  <div className="text-xs font-extrabold text-white">上斜哑铃卧推</div>
-                  <div className="mt-0.5 text-[11px] text-neutral-400">3 组 × 12 次 · 护肩轨迹</div>
-                </div>
-                <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#CCFF00] px-2.5 py-1 text-[11px] font-black text-black">
-                  <Play className="h-2.5 w-2.5 fill-current" />
-                  <span>04:12</span>
-                </span>
-              </div>
-
-              <div className="flex items-center justify-between rounded-2xl border border-white/[0.08] bg-white/[0.03] px-4 py-3">
-                <div>
-                  <div className="text-xs font-extrabold text-white">练中随时换平替</div>
-                  <div className="mt-0.5 text-[11px] text-neutral-400">器械排队或换居家一键切换</div>
-                </div>
-                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white/[0.08] text-[#CCFF00]">
-                  <Check className="h-3.5 w-3.5 stroke-[3]" />
-                </span>
-              </div>
-            </div>
-          </div>
+          );
+        })}
+      </div>
+      <div>
+        <div className="mb-1.5 text-xs font-semibold text-muted">本周安排</div>
+        <div className="grid grid-cols-3 gap-1.5 text-center text-xs font-semibold">
+          {['上肢训练', '下肢训练', '全身训练'].map((label) => (
+            <span key={label} className="rounded-lg bg-contrast/[0.07] px-1 py-2">{label}</span>
+          ))}
         </div>
-      </section>
+      </div>
+    </>
+  );
+}
 
-      {/* 3-Step Flow */}
-      <section className="grid gap-4 md:grid-cols-3">
-        {STEPS.map((s) => (
-          <div key={s.num} className="apple-card p-5">
-            <div className="text-xs font-black tracking-widest text-[#CCFF00] tabular-nums">
-              {s.num}
+function SetIllustration() {
+  return (
+    <>
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 text-sm font-bold">
+          <Dumbbell className="size-4 text-accent" />
+          哑铃卧推
+        </div>
+        <span className="text-xs font-semibold text-muted">第 2 组</span>
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        {[{ label: '重量', value: '22.5', unit: 'kg' }, { label: '次数', value: '10', unit: '次' }].map(({ label, value, unit }) => (
+          <div key={label} className="rounded-xl bg-contrast/[0.07] px-3 py-2">
+            <div className="text-xs text-muted">{label}</div>
+            <div className="mt-0.5 text-xl font-black tabular-nums">
+              {value} <span className="text-xs font-semibold text-muted">{unit}</span>
             </div>
-            <h3 className="mt-2 text-base font-extrabold text-white">{s.title}</h3>
-            <p className="mt-1.5 text-xs leading-relaxed text-neutral-400">{s.desc}</p>
           </div>
         ))}
-      </section>
-
-      {/* Bento Capabilities Grid */}
-      <section className="grid gap-4 md:grid-cols-12">
-        {/* Equipment & Swap Card */}
-        <div className="apple-card flex flex-col justify-between p-6 md:col-span-7">
-          <div>
-            <div className="inline-flex items-center gap-1.5 text-xs font-bold text-[#CCFF00]">
-              <ArrowLeftRight className="h-3.5 w-3.5" />
-              <span>器械自适应与一键平替</span>
-            </div>
-            <h3 className="mt-2 text-xl font-black tracking-tight text-white">
-              不去健身房，或器械排长队，一样完整练完
-            </h3>
-            <p className="mt-1.5 text-xs leading-relaxed text-neutral-400">
-              排课时严格过滤你没有的器械；训练中遇到器械被占，点一下即可切换同肌群平替动作并同步示范视频。
-            </p>
-          </div>
-          <div className="mt-5 flex flex-wrap items-center gap-2 text-xs">
-            <span className="rounded-full border border-white/10 px-3 py-1.5 text-neutral-400 line-through">
-              高位下拉（无龙门架）
-            </span>
-            <ArrowRight className="h-3.5 w-3.5 text-[#CCFF00]" />
-            <span className="rounded-full border border-[#CCFF00]/30 bg-[#CCFF00]/10 px-3 py-1.5 font-bold text-[#CCFF00]">
-              弹力带沉肩下拉 / 单臂哑铃划船
-            </span>
-          </div>
+      </div>
+      <div>
+        <div className="mb-1.5 flex justify-between text-xs font-semibold text-muted">
+          <span>组间休息</span>
+          <span className="tabular-nums text-accent">01:30</span>
         </div>
-
-        {/* Nutrition Card */}
-        <div className="apple-card flex flex-col justify-between p-6 md:col-span-5">
-          <div>
-            <div className="inline-flex items-center gap-1.5 text-xs font-bold text-[#FF9F0A]">
-              <Utensils className="h-3.5 w-3.5" />
-              <span>确定性三餐与控盐</span>
-            </div>
-            <h3 className="mt-2 text-xl font-black tracking-tight text-white">
-              精确到克，照着吃就行
-            </h3>
-            <p className="mt-1.5 text-xs leading-relaxed text-neutral-400">
-              区分训练日、休息日与高碳日，内置生熟米与生抽控盐换算。
-            </p>
-          </div>
-          <div className="mt-5 space-y-2">
-            <div className="flex h-2 w-full overflow-hidden rounded-full bg-white/10">
-              <div className="bg-[#FF9F0A]" style={{ width: '48%' }} />
-              <div className="bg-[#CCFF00]" style={{ width: '30%' }} />
-              <div className="bg-emerald-400" style={{ width: '22%' }} />
-            </div>
-            <div className="flex justify-between text-[11px] font-semibold text-neutral-400 tabular-nums">
-              <span>碳水 200g</span>
-              <span>蛋白 128g</span>
-              <span>脂肪 68g</span>
-            </div>
-          </div>
+        <div className="h-1.5 overflow-hidden rounded-full bg-contrast/10">
+          <div className="h-full w-2/3 rounded-full bg-[#CCFF00]" />
         </div>
+      </div>
+    </>
+  );
+}
 
-        {/* Injury Guardrail Card */}
-        <div className="apple-card flex flex-col justify-between p-6 md:col-span-5">
-          <div>
-            <div className="inline-flex items-center gap-1.5 text-xs font-bold text-[#FA114F]">
-              <ShieldAlert className="h-3.5 w-3.5" />
-              <span>康复优先与痛感排障</span>
+function ProgressIllustration() {
+  return (
+    <>
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 text-sm font-bold">
+          <TrendingUp className="size-4 text-accent" />
+          训练容量
+        </div>
+        <span className="text-xs font-semibold text-muted">最近 4 周</span>
+      </div>
+      <div className="grid h-28 grid-cols-4 items-stretch gap-3">
+        {[38, 53, 46, 79].map((height, index) => (
+          <div key={height} className="flex min-h-0 flex-col items-center gap-1.5">
+            <div className="flex w-full min-h-0 flex-1 items-end rounded-lg bg-contrast/[0.07] px-1.5 pb-1.5">
+              <span
+                style={{ height: `${height}%` }}
+                className={`w-full rounded-md ${index === 3 ? 'bg-[#CCFF00]' : 'bg-[#CCFF00]/35'}`}
+              />
             </div>
-            <h3 className="mt-2 text-xl font-black tracking-tight text-white">
-              练得久，比一时大重量更重要
-            </h3>
-            <p className="mt-1.5 text-xs leading-relaxed text-neutral-400">
-              肩、腰、膝不适自动开启针对性热身与退阶方案，练中遇痛感秒级排查代偿原因。
-            </p>
+            <span className="text-[10px] text-muted">第 {index + 1} 周</span>
           </div>
-          <div className="mt-5 rounded-2xl border border-white/[0.08] bg-white/[0.03] px-3.5 py-2.5 text-xs text-neutral-300">
-            卧推肩前侧紧 → 俯卧胸抵 T/W 激活 + 冈上肌外展
-          </div>
-        </div>
+        ))}
+      </div>
+    </>
+  );
+}
 
-        {/* Knowledge & Video Traceability Card */}
-        <div className="apple-card flex flex-col justify-between p-6 md:col-span-7">
-          <div>
-            <div className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-400">
-              <MessageSquareText className="h-3.5 w-3.5" />
-              <span>多学科知识库与视频溯源</span>
-            </div>
-            <h3 className="mt-2 text-xl font-black tracking-tight text-white">
-              每条动作与饮食建议，都有据可查
-            </h3>
-            <p className="mt-1.5 text-xs leading-relaxed text-neutral-400">
-              内置 232 张动作与诊断卡片、8 本专题手册与 B站秒级空降示范，告别营销号互相矛盾的碎片建议。
-            </p>
-          </div>
-          <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/[0.08] bg-white/[0.03] px-4 py-3 text-xs">
-            <span className="text-neutral-300">支持动作检索、痛感纠偏与专题手册精读</span>
-            <button
-              onClick={onExploreWiki}
-              className="shrink-0 font-bold text-[#CCFF00] hover:underline"
-            >
-              查阅百科与手册 →
-            </button>
-          </div>
-        </div>
-      </section>
+export function LandingView({ onFinish }: { onFinish: () => void }) {
+  const [step, setStep] = useState(0);
+  const [direction, setDirection] = useState<'forward' | 'back'>('forward');
+  const touchStart = useRef<{ x: number; y: number } | null>(null);
+  const { title, description, Illustration } = SLIDES[step]!;
+  const first = step === 0;
+  const last = step === SLIDES.length - 1;
 
-      {/* Clean Final CTA */}
-      <section className="apple-card flex flex-col items-center justify-between gap-4 p-7 text-center sm:flex-row sm:text-left">
-        <div>
-          <h2 className="text-xl font-black tracking-tight text-white">
-            准备好开始你的第一周计划了吗？
-          </h2>
-          <p className="mt-1 text-xs text-neutral-400">
-            完成 1 分钟评估，生成适合你器械与节奏的专属训练和饮食方案。
-          </p>
-        </div>
-        <div className="flex shrink-0 items-center">
+  function moveTo(next: number) {
+    setDirection(next > step ? 'forward' : 'back');
+    setStep(next);
+  }
+
+  return (
+    <main className="flex min-h-[100svh] flex-col bg-canvas text-fg safe-pt">
+      <div className="mx-auto flex w-full max-w-md flex-1 flex-col px-5 sm:px-6">
+        <header className="flex items-center justify-between gap-4 pt-3">
+          <span className="text-sm font-black italic tracking-tight">
+            APEX<span className="text-accent">COACH</span>
+          </span>
           <button
-            onClick={onStart}
-            className="volt-btn inline-flex items-center gap-1.5 rounded-full px-7 py-3 text-xs font-black transition active:scale-95"
+            type="button"
+            onClick={onFinish}
+            className="min-h-11 rounded-full px-2 text-sm font-semibold text-subtle transition hover:text-fg"
           >
-            <span>快速开始</span>
-            <ArrowRight className="h-3.5 w-3.5" />
+            跳过
           </button>
-        </div>
-      </section>
-    </div>
+        </header>
+
+        <section
+          className="flex flex-1 touch-pan-y flex-col justify-center py-5"
+          aria-live="polite"
+          aria-atomic="true"
+          onTouchStart={(event) => {
+            const touch = event.changedTouches[0];
+            if (touch) touchStart.current = { x: touch.clientX, y: touch.clientY };
+          }}
+          onTouchCancel={() => { touchStart.current = null; }}
+          onTouchEnd={(event) => {
+            const start = touchStart.current;
+            const touch = event.changedTouches[0];
+            touchStart.current = null;
+            if (!start || !touch) return;
+            const dx = touch.clientX - start.x;
+            const dy = touch.clientY - start.y;
+            if (Math.abs(dx) < 45 || Math.abs(dx) <= Math.abs(dy)) return;
+            if (dx < 0 && !last) moveTo(step + 1);
+            if (dx > 0 && !first) moveTo(step - 1);
+          }}
+        >
+          <div className="sr-only">第 {step + 1} 屏，共 {SLIDES.length} 屏</div>
+          <div key={step} className="intro-slide space-y-5" data-direction={direction}>
+            <div
+              aria-hidden="true"
+              className={first
+                ? 'relative isolate'
+                : 'intro-illustration relative isolate flex h-48 flex-col justify-between gap-3 overflow-hidden rounded-[24px] border border-contrast/10 bg-contrast/[0.06] p-4 sm:h-52 sm:p-5'}
+            >
+              <Illustration />
+            </div>
+            <div className={`space-y-2 ${first ? 'text-center' : ''}`}>
+              <h1 className="text-3xl font-black tracking-tight sm:text-4xl">{title}</h1>
+              <p className="text-sm leading-relaxed text-subtle sm:text-base">{description}</p>
+            </div>
+          </div>
+        </section>
+
+        <footer className="safe-pb-dock grid grid-cols-[3.5rem_1fr_3.5rem] items-center gap-3">
+          {!first ? (
+            <button
+              type="button"
+              aria-label="返回上一步"
+              onClick={() => moveTo(step - 1)}
+              className="flex size-12 items-center justify-center rounded-full border border-contrast/15 transition active:scale-95"
+            >
+              <ArrowLeft className="size-5" aria-hidden="true" />
+            </button>
+          ) : <span />}
+          <div aria-hidden="true" className="flex justify-center gap-1.5">
+            {SLIDES.map((slide, index) => (
+              <span key={slide.title} className={`h-1.5 rounded-full transition-[width,background-color] motion-reduce:transition-none ${step === index ? 'w-5 bg-[#CCFF00]' : 'w-1.5 bg-contrast/25'}`} />
+            ))}
+          </div>
+          <button
+            type="button"
+            aria-label={last ? '进入应用' : '继续'}
+            onClick={last ? onFinish : () => moveTo(step + 1)}
+            className="volt-btn flex size-14 items-center justify-center rounded-full"
+          >
+            <ArrowRight className="size-6" aria-hidden="true" />
+          </button>
+        </footer>
+      </div>
+    </main>
   );
 }

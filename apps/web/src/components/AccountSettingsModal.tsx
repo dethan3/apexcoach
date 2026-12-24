@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
-import { Download, Fingerprint, Lock, ShieldCheck, Upload, User, X } from 'lucide-react';
-import { api, type AuthUser } from '../api';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Activity, BookOpen, Check, ChevronRight, Download, Fingerprint, Flame, Lock, Monitor, Moon, ShieldCheck, Sun, Upload, User, type LucideIcon } from 'lucide-react';
+import type { AuthUser } from '../api';
 import {
   getAppLockConfig,
   hashPin,
@@ -9,12 +9,67 @@ import {
   saveAppLockConfig,
   type AppLockConfig,
 } from '../local/applock';
-import { exportLocalBackup, importLocalBackup, type LocalBackupPayload } from '../local/idb';
+import { ProfileView } from '../views/ProfileView';
+import { CHALLENGE_TITLE } from '../local/fatLossChallenge';
+import { WikiView } from '../views/WikiView';
+import { BackupPanel } from './BackupPanel';
+import { BottomSheet } from './BottomSheet';
+import { InstallPwaButton } from './InstallPwaButton';
+import { PersonalProfileForm } from './PersonalProfileForm';
 import { showToast } from './Toast';
+import { WorkoutHeatmap } from './WorkoutHeatmap';
+
+export type ThemePreference = 'system' | 'dark' | 'light';
+
+const THEME_OPTIONS = [
+  { value: 'system', label: '跟随系统', icon: Monitor },
+  { value: 'light', label: '浅色', icon: Sun },
+  { value: 'dark', label: '深色', icon: Moon },
+] as const;
+
+const SETTINGS_TITLES = {
+  theme: '外观主题',
+  identity: '个人资料',
+  lock: '应用锁',
+  backup: '备份与同步',
+  profile: '训练档案',
+  wiki: '动作百科与手册',
+  install: '安装应用',
+};
+
+type SettingsPanel = keyof typeof SETTINGS_TITLES;
+
+function SettingsRow({ icon: Icon, label, value, onClick }: {
+  icon: LucideIcon;
+  label: string;
+  value?: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="flex min-h-12 w-full items-center gap-3 rounded-lg px-3 text-left text-sm transition active:bg-contrast/10"
+    >
+      <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-contrast/10 text-secondary">
+        <Icon className="size-4" aria-hidden="true" />
+      </span>
+      <span className="flex-1 font-bold text-fg">{label}</span>
+      {value && <span className="max-w-[40%] truncate text-xs text-muted">{value}</span>}
+      <ChevronRight className="size-4 shrink-0 text-faint" aria-hidden="true" />
+    </button>
+  );
+}
 
 interface Props {
-  open: boolean;
   user: AuthUser;
+  hasProfile: boolean;
+  theme: ThemePreference;
+  onSetTheme: (theme: ThemePreference) => void;
+  onProfileReady: (planId: string) => void;
+  onChallengeSignup: () => void;
+  onOpenChallenge: () => void;
+  onPlansChanged: () => void;
   onClose: () => void;
   onUserUpdated?: (user: AuthUser) => void;
   onLockNow?: () => void;
@@ -22,55 +77,46 @@ interface Props {
 }
 
 export function AccountSettingsModal({
-  open,
   user,
+  hasProfile,
+  theme,
+  onSetTheme,
+  onProfileReady,
+  onChallengeSignup,
+  onOpenChallenge,
+  onPlansChanged,
   onClose,
   onUserUpdated,
   onLockNow,
   onDataRestored,
 }: Props) {
-  const [displayName, setDisplayName] = useState(user.display_name);
-  const [savingName, setSavingName] = useState(false);
+  const [panel, setPanel] = useState<SettingsPanel | null>(null);
+  const [activityOpen, setActivityOpen] = useState(false);
+  const contentRef = useRef<HTMLDivElement>(null);
 
   const [lockCfg, setLockCfg] = useState<AppLockConfig>(() => getAppLockConfig());
   const [bioAvailable, setBioAvailable] = useState(false);
   const [pinInput, setPinInput] = useState('');
   const [pinConfirm, setPinConfirm] = useState('');
   const [settingLock, setSettingLock] = useState(false);
-  const [exporting, setExporting] = useState(false);
-  const [importing, setImporting] = useState(false);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const scrollToTop = useCallback(() => {
+    contentRef.current?.scrollTo({ top: 0, behavior: 'instant' });
+  }, []);
+
+  useLayoutEffect(scrollToTop, [panel, scrollToTop]);
 
   useEffect(() => {
-    if (open) {
-      setDisplayName(user.display_name);
-      setLockCfg(getAppLockConfig());
-      setPinInput('');
-      setPinConfirm('');
+    if (panel === 'lock') {
       isBiometricSupported().then(setBioAvailable).catch(() => setBioAvailable(false));
     }
-  }, [open, user.display_name]);
+  }, [panel]);
 
-  if (!open) return null;
-
-  async function handleSaveDisplayName(e: React.FormEvent) {
-    e.preventDefault();
-    const trimmed = displayName.trim();
-    if (!trimmed) {
-      showToast('昵称不能为空', 'error');
-      return;
-    }
-    setSavingName(true);
-    try {
-      const res = await api.authUpdateProfile({ display_name: trimmed });
-      onUserUpdated?.(res.user);
-      showToast('昵称已更新', 'success');
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : '修改昵称失败', 'error');
-    } finally {
-      setSavingName(false);
-    }
-  }
+  const returnToList = useCallback(() => {
+    setPinInput('');
+    setPinConfirm('');
+    setPanel(null);
+  }, []);
 
   async function handleEnableLock(withBiometric: boolean) {
     if (pinInput.trim().length < 4) {
@@ -130,234 +176,199 @@ export function AccountSettingsModal({
     showToast('已关闭应用锁', 'info');
   }
 
-  async function handleExportBackup() {
-    setExporting(true);
-    try {
-      const payload = await exportLocalBackup();
-      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `apexcoach-backup-${new Date().toISOString().slice(0, 10)}.json`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-      showToast('备份文件已导出，可保存到微信文件传输助手或网盘', 'success');
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : '导出失败', 'error');
-    } finally {
-      setExporting(false);
-    }
-  }
-
-  async function handleImportFile(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setImporting(true);
-    try {
-      const text = await file.text();
-      const parsed = JSON.parse(text) as LocalBackupPayload;
-      const stats = await importLocalBackup(parsed);
-      showToast(
-        `恢复成功：${stats.plans} 份课表、${stats.sessions} 次训练、${stats.logs} 条打卡`,
-        'success',
-      );
-      onDataRestored?.();
-      onClose();
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : '导入失败，请确认文件格式', 'error');
-    } finally {
-      setImporting(false);
-      if (fileInputRef.current) fileInputRef.current.value = '';
-    }
-  }
-
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/75 p-0 backdrop-blur-md sm:items-center sm:p-4"
-      onClick={onClose}
+    <BottomSheet
+      title={panel === 'profile' && !hasProfile ? '创建训练档案' : panel ? SETTINGS_TITLES[panel] : '个人中心'}
+      onClose={onClose}
+      onBack={panel ? returnToList : undefined}
+      closeOnLeft
+      tall
+      swipeToClose
     >
-      <div
-        className="apple-card subtle-scroll relative max-h-[88vh] w-full max-w-md overflow-y-auto rounded-b-none p-6 shadow-2xl sm:rounded-[28px]"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="关闭"
-          className="absolute right-4 top-4 flex h-8 w-8 items-center justify-center rounded-full bg-white/[0.08] text-neutral-400 transition hover:bg-white/15 hover:text-white"
-        >
-          <X className="h-4 w-4" />
-        </button>
+      <div ref={contentRef} className="subtle-scroll min-h-0 space-y-4 overflow-y-auto overscroll-contain px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-4 sm:px-6">
+        {panel === null ? (
+          <>
+            <section className="divide-y divide-contrast/10 rounded-2xl bg-contrast/[0.07]">
+              <button type="button" onClick={() => setPanel('identity')} className="flex w-full items-center gap-3 rounded-t-2xl px-3 py-3 text-left transition active:bg-contrast/10">
+                <span className="flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-full bg-contrast/10 text-accent">
+                  {user.avatar_data_url ? <img src={user.avatar_data_url} alt="" className="size-full object-cover" /> : <User className="size-5" aria-hidden="true" />}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-black text-fg">{user.display_name}</span>
+                  <span className="block text-xs text-muted">个人资料</span>
+                </span>
+                <ChevronRight className="size-4 shrink-0 text-faint" aria-hidden="true" />
+              </button>
+              <SettingsRow icon={User} label={hasProfile ? '训练档案' : '创建训练档案'} onClick={() => setPanel('profile')} />
+              <SettingsRow icon={Flame} label={CHALLENGE_TITLE} onClick={onOpenChallenge} />
+            </section>
 
-        <h2 className="text-lg font-extrabold text-white">安全锁与数据备份</h2>
-        <p className="mt-1 text-xs text-neutral-400">
-          所有数据安全保存在你的本机设备中，支持指纹/面容锁和一键导出迁移。
-        </p>
-
-        {/* Display Name */}
-        <form onSubmit={handleSaveDisplayName} className="mt-5 space-y-2">
-          <div className="flex items-center gap-1.5 text-xs font-bold text-neutral-300">
-            <User className="h-3.5 w-3.5 text-neutral-400" />
-            <span>显示昵称</span>
-          </div>
-          <div className="flex gap-2">
-            <input
-              type="text"
-              required
-              maxLength={32}
-              value={displayName}
-              onChange={(e) => setDisplayName(e.target.value)}
-              placeholder="输入昵称"
-              className="h-10 flex-1 rounded-2xl border border-white/10 bg-white/[0.04] px-3.5 text-sm text-white outline-none focus:border-[#CCFF00]"
-            />
-            <button
-              type="submit"
-              disabled={savingName || displayName.trim() === user.display_name}
-              className="rounded-2xl bg-white/10 px-4 text-xs font-bold text-white transition hover:bg-white/20 disabled:opacity-40"
-            >
-              {savingName ? '保存中...' : '保存'}
-            </button>
-          </div>
-        </form>
-
-        {/* Biometric & PIN App Lock */}
-        <div className="mt-5 space-y-3 border-t border-white/[0.08] pt-5">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-1.5 text-xs font-bold text-neutral-200">
-              <Fingerprint className="h-4 w-4 text-[#CCFF00]" />
-              <span>指纹 / 面容应用锁</span>
-            </div>
-            {lockCfg.enabled && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-[#CCFF00]/15 px-2.5 py-0.5 text-[10px] font-bold text-[#CCFF00]">
-                <ShieldCheck className="h-3 w-3" />
-                <span>{lockCfg.webauthnCredId ? '指纹/面容 + PIN' : '已开启 PIN'}</span>
-              </span>
+            {hasProfile && (
+              <section className="divide-y divide-contrast/10 rounded-2xl bg-contrast/[0.07]">
+                <details
+                  open={activityOpen}
+                  onToggle={(event) => setActivityOpen(event.currentTarget.open)}
+                  className="group"
+                >
+                  <summary className="flex min-h-12 cursor-pointer list-none items-center gap-3 rounded-lg px-3 text-sm transition active:bg-contrast/10 [&::-webkit-details-marker]:hidden">
+                    <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-contrast/10 text-secondary">
+                      <Activity className="size-4" aria-hidden="true" />
+                    </span>
+                    <span className="flex-1 font-bold text-fg">训练足迹</span>
+                    <ChevronRight className="size-4 shrink-0 text-faint group-open:rotate-90" aria-hidden="true" />
+                  </summary>
+                  {activityOpen && (
+                    <div className="px-3 pb-3">
+                      <WorkoutHeatmap userId={user.user_id} />
+                    </div>
+                  )}
+                </details>
+                <SettingsRow icon={BookOpen} label="动作百科与手册" onClick={() => setPanel('wiki')} />
+              </section>
             )}
-          </div>
 
-          {lockCfg.enabled ? (
-            <div className="space-y-2">
-              <div className="flex flex-wrap gap-2">
-                {!lockCfg.webauthnCredId && bioAvailable && (
+            <section aria-label="设置" className="divide-y divide-contrast/10 rounded-2xl bg-contrast/[0.07]">
+              <SettingsRow icon={Monitor} label="外观主题" value={THEME_OPTIONS.find((option) => option.value === theme)?.label} onClick={() => setPanel('theme')} />
+              <SettingsRow icon={Lock} label="应用锁" value={lockCfg.enabled ? '已开启' : '未开启'} onClick={() => setPanel('lock')} />
+              <SettingsRow icon={Download} label="备份与同步" onClick={() => setPanel('backup')} />
+              <SettingsRow icon={Upload} label="安装应用" onClick={() => setPanel('install')} />
+            </section>
+          </>
+        ) : null}
+
+        {panel === 'profile' && <ProfileView userId={user.user_id} onProfileReady={onProfileReady} onPanelChange={scrollToTop} onChallengeSignup={onChallengeSignup} onPlansChanged={onPlansChanged} />}
+        {panel === 'wiki' && <WikiView embedded />}
+        {panel === 'identity' && (
+          <PersonalProfileForm user={user} onSaved={(updated) => {
+            onUserUpdated?.(updated);
+            returnToList();
+          }} />
+        )}
+
+        {panel === 'theme' && (
+          <div role="group" aria-label="外观主题" className="divide-y divide-contrast/10 rounded-2xl bg-contrast/[0.07] px-3">
+            {THEME_OPTIONS.map(({ value, label, icon: Icon }) => (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={theme === value}
+                onClick={() => onSetTheme(value)}
+                className="flex min-h-12 w-full items-center gap-3 text-left text-sm font-bold text-fg"
+              >
+                <Icon className="size-4 text-muted" aria-hidden="true" />
+                <span className="flex-1">{label}</span>
+                {theme === value && <Check className="size-4 text-accent" aria-hidden="true" />}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {panel === 'lock' && (
+          <section className="space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-secondary">
+                <Fingerprint className="h-4 w-4 text-accent" />
+                <span>指纹 / 面容应用锁</span>
+              </div>
+              {lockCfg.enabled && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-[#CCFF00]/15 px-2.5 py-0.5 text-[10px] font-bold text-accent">
+                  <ShieldCheck className="h-3 w-3" />
+                  <span>{lockCfg.webauthnCredId ? '指纹/面容 + PIN' : '已开启 PIN'}</span>
+                </span>
+              )}
+            </div>
+
+            {lockCfg.enabled ? (
+              <div className="space-y-2">
+                <div className="flex flex-wrap gap-2">
+                  {!lockCfg.webauthnCredId && bioAvailable && (
+                    <button
+                      type="button"
+                      disabled={settingLock}
+                      onClick={handleBindBiometricOnly}
+                      className="volt-btn flex-1 rounded-full py-2 text-xs font-black"
+                    >
+                      绑定本机指纹 / 面容
+                    </button>
+                  )}
+                  {onLockNow && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onLockNow();
+                      }}
+                      className="flex-1 rounded-full border border-contrast/15 py-2 text-xs font-bold text-fg hover:bg-contrast/10"
+                    >
+                      立即锁定
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={handleDisableLock}
+                    className="rounded-full border border-danger/30 px-4 py-2 text-xs font-bold text-danger hover:bg-[#FA114F]/10"
+                  >
+                    关闭锁
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    type="password"
+                    inputMode="numeric"
+                    maxLength={6}
+                    value={pinInput}
+                    onChange={(e) => setPinInput(e.target.value)}
+                    placeholder="设置 4 位解锁码"
+                    className="h-11 min-w-0 rounded-2xl border border-contrast/10 bg-contrast/[0.04] px-3.5 text-base font-bold text-fg outline-none focus:border-accent"
+                  />
+                  <input
+                    type="password"
+                    inputMode="numeric"
+                    maxLength={6}
+                    value={pinConfirm}
+                    onChange={(e) => setPinConfirm(e.target.value)}
+                    placeholder="确认解锁码"
+                    className="h-11 min-w-0 rounded-2xl border border-contrast/10 bg-contrast/[0.04] px-3.5 text-base font-bold text-fg outline-none focus:border-accent"
+                  />
+                </div>
+                <div className="flex gap-2">
+                  {bioAvailable && (
+                    <button
+                      type="button"
+                      disabled={settingLock}
+                      onClick={() => handleEnableLock(true)}
+                      className="volt-btn flex flex-1 items-center justify-center gap-1.5 rounded-full py-2.5 text-xs font-black disabled:opacity-50"
+                    >
+                      <Fingerprint className="h-3.5 w-3.5" />
+                      <span>开启指纹 / 面容锁</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     disabled={settingLock}
-                    onClick={handleBindBiometricOnly}
-                    className="volt-btn flex-1 rounded-full py-2 text-xs font-black"
+                    onClick={() => handleEnableLock(false)}
+                    className={`flex items-center justify-center gap-1.5 rounded-full py-2.5 text-xs font-bold disabled:opacity-50 ${
+                      bioAvailable
+                        ? 'border border-contrast/15 px-4 text-fg hover:bg-contrast/10'
+                        : 'volt-btn w-full font-black'
+                    }`}
                   >
-                    绑定本机指纹 / 面容
+                    <Lock className="h-3.5 w-3.5" />
+                    <span>仅开启 PIN 锁</span>
                   </button>
-                )}
-                {onLockNow && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onClose();
-                      onLockNow();
-                    }}
-                    className="flex-1 rounded-full border border-white/15 py-2 text-xs font-bold text-white hover:bg-white/10"
-                  >
-                    立即锁定
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={handleDisableLock}
-                  className="rounded-full border border-[#FA114F]/30 px-4 py-2 text-xs font-bold text-[#FA114F] hover:bg-[#FA114F]/10"
-                >
-                  关闭锁
-                </button>
+                </div>
               </div>
-            </div>
-          ) : (
-            <div className="space-y-2.5">
-              <div className="grid grid-cols-2 gap-2">
-                <input
-                  type="password"
-                  inputMode="numeric"
-                  maxLength={6}
-                  value={pinInput}
-                  onChange={(e) => setPinInput(e.target.value)}
-                  placeholder="设置 4 位解锁码"
-                  className="h-10 rounded-2xl border border-white/10 bg-white/[0.04] px-3.5 text-xs font-bold text-white outline-none focus:border-[#CCFF00]"
-                />
-                <input
-                  type="password"
-                  inputMode="numeric"
-                  maxLength={6}
-                  value={pinConfirm}
-                  onChange={(e) => setPinConfirm(e.target.value)}
-                  placeholder="确认解锁码"
-                  className="h-10 rounded-2xl border border-white/10 bg-white/[0.04] px-3.5 text-xs font-bold text-white outline-none focus:border-[#CCFF00]"
-                />
-              </div>
-              <div className="flex gap-2">
-                {bioAvailable && (
-                  <button
-                    type="button"
-                    disabled={settingLock}
-                    onClick={() => handleEnableLock(true)}
-                    className="volt-btn flex flex-1 items-center justify-center gap-1.5 rounded-full py-2.5 text-xs font-black disabled:opacity-50"
-                  >
-                    <Fingerprint className="h-3.5 w-3.5" />
-                    <span>开启指纹 / 面容锁</span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  disabled={settingLock}
-                  onClick={() => handleEnableLock(false)}
-                  className={`flex items-center justify-center gap-1.5 rounded-full py-2.5 text-xs font-bold disabled:opacity-50 ${
-                    bioAvailable
-                      ? 'border border-white/15 px-4 text-white hover:bg-white/10'
-                      : 'volt-btn w-full font-black'
-                  }`}
-                >
-                  <Lock className="h-3.5 w-3.5" />
-                  <span>仅开启 PIN 锁</span>
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
+            )}
+          </section>
+        )}
 
-        {/* Local JSON Backup & Restore */}
-        <div className="mt-5 space-y-2.5 border-t border-white/[0.08] pt-5">
-          <div className="text-xs font-bold text-neutral-200">本地数据备份与迁移</div>
-          <p className="text-[11px] leading-relaxed text-neutral-400">
-            换手机或清理浏览器缓存前，导出 JSON 备份文件即可完整保留所有课表与打卡记录。
-          </p>
-          <div className="grid grid-cols-2 gap-2.5 pt-1">
-            <button
-              type="button"
-              disabled={exporting}
-              onClick={handleExportBackup}
-              className="flex items-center justify-center gap-1.5 rounded-2xl border border-white/12 bg-white/[0.04] py-2.5 text-xs font-bold text-white transition hover:bg-white/10 disabled:opacity-50"
-            >
-              <Download className="h-3.5 w-3.5 text-[#CCFF00]" />
-              <span>{exporting ? '导出中...' : '导出备份'}</span>
-            </button>
-            <button
-              type="button"
-              disabled={importing}
-              onClick={() => fileInputRef.current?.click()}
-              className="flex items-center justify-center gap-1.5 rounded-2xl border border-white/12 bg-white/[0.04] py-2.5 text-xs font-bold text-white transition hover:bg-white/10 disabled:opacity-50"
-            >
-              <Upload className="h-3.5 w-3.5 text-emerald-400" />
-              <span>{importing ? '恢复中...' : '导入恢复'}</span>
-            </button>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="application/json,.json"
-              onChange={handleImportFile}
-              className="hidden"
-            />
-          </div>
-        </div>
+        {panel === 'backup' && <BackupPanel onRestored={() => onDataRestored?.()} />}
+
+        {panel === 'install' && <InstallPwaButton variant="full" inlineGuide />}
       </div>
-    </div>
+    </BottomSheet>
   );
 }

@@ -143,18 +143,15 @@ export function WorkoutHeatmap({ userId }: Props) {
   }
 
   return (
-    <section className="rounded-3xl border border-white/[0.08] bg-white/[0.03] p-4 sm:apple-card sm:p-5">
+    <section className="rounded-3xl border border-contrast/[0.08] bg-contrast/[0.03] p-4 sm:apple-card sm:p-5">
       <div className="mb-3 flex items-center justify-between gap-2">
-        <div className="flex items-baseline gap-2">
-          <span className="text-xs font-bold text-white">训练足迹</span>
-          <span className="text-[11px] text-neutral-500 tabular-nums">
-            近 15 周 · {activeDaysInRange} 天（{totalSessionsInRange} 练）
-          </span>
-        </div>
-        <div className="truncate text-right text-[11px] text-neutral-400 tabular-nums">
+        <span className="text-[11px] text-faint tabular-nums">
+          近 15 周 · {activeDaysInRange} 天（{totalSessionsInRange} 练）
+        </span>
+        <div className="truncate text-right text-[11px] text-muted tabular-nums">
           {selectedCell ? (
             selectedCell.sessionCount > 0 ? (
-              <span className="text-emerald-400">
+              <span className="text-success">
                 {selectedCell.label} · {selectedCell.dayTitle?.split('（')[0]} ·{' '}
                 {selectedCell.totalSets}组
               </span>
@@ -184,14 +181,14 @@ export function WorkoutHeatmap({ userId }: Props) {
                 aria-label={`${cell.label}${cell.sessionCount > 0 ? ` 训练${cell.totalSets}组` : ' 未训练'}`}
                 className={`aspect-square w-full rounded-[3px] transition ${levelClass(cell)} ${
                   cell.isToday ? 'ring-1 ring-neutral-400' : ''
-                } ${selectedIso === cell.iso ? 'scale-110 ring-1 ring-emerald-300' : ''}`}
+                } ${selectedIso === cell.iso ? 'scale-110 ring-1 ring-success' : ''}`}
               />
             ))}
           </div>
         ))}
       </div>
 
-      <div className="mt-2.5 flex items-center justify-between text-[10px] text-neutral-500">
+      <div className="mt-2.5 flex items-center justify-between text-[10px] text-faint">
         <span>15 周前</span>
         <div className="flex items-center gap-1">
           <span>少</span>

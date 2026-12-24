@@ -5,6 +5,4 @@ packages:
 verifyDepsBeforeRun: false
 
 allowBuilds:
-  better-sqlite3: true
   esbuild: true
-  "@node-rs/jieba": true
