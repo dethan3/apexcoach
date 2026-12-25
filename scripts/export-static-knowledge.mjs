@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Exports data/knowledge_pack/ into static browser-ready assets:
+ * Exports data/training-kb/ into static browser-ready assets:
  * - apps/web/public/knowledge-index.json (videos, 232 cards, 494 claims, stats)
  * - apps/web/public/books/*.md + apps/web/public/books/index.json (8 handbooks)
  */
@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '..');
-const packDir = path.join(repoRoot, 'data', 'knowledge_pack');
+const packDir = path.join(repoRoot, 'data', 'training-kb');
 const outPublic = path.join(repoRoot, 'apps', 'web', 'public');
 const outBooksDir = path.join(outPublic, 'books');
 

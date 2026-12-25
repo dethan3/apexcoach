@@ -12,7 +12,8 @@
     "dev": "pnpm --filter @apexcoach/web dev",
     "dev:web": "pnpm --filter @apexcoach/web dev",
     "build": "pnpm --filter @apexcoach/shared build && pnpm --filter @apexcoach/web build",
-    "typecheck": "pnpm --filter @apexcoach/web typecheck"
+    "typecheck": "pnpm --filter @apexcoach/web typecheck",
+    "kb:update": "git -C data/training-kb pull --ff-only && node scripts/export-static-knowledge.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
