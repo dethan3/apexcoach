@@ -55,10 +55,20 @@ function openDb(): Promise<IDBDatabase> {
       if (event.oldVersion === 0) {
         for (const store of BACKUP_STORES) db.createObjectStore(store, { keyPath: BACKUP_KEYS[store] });
       }
-      const tx = req.transaction!;
-      tx.objectStore('daily_logs').createIndex('by_user_date', ['user_id', 'log_date']);
-      tx.objectStore('workout_sessions').createIndex('by_user_date', ['user_id', 'session_date', 'created_at']);
-      db.createObjectStore(RECOVERY_STORE);
+      if (event.oldVersion < 2) {
+        const tx = req.transaction!;
+        const dailyLogs = tx.objectStore('daily_logs');
+        if (!dailyLogs.indexNames.contains('by_user_date')) {
+          dailyLogs.createIndex('by_user_date', ['user_id', 'log_date']);
+        }
+        const workoutSessions = tx.objectStore('workout_sessions');
+        if (!workoutSessions.indexNames.contains('by_user_date')) {
+          workoutSessions.createIndex('by_user_date', ['user_id', 'session_date', 'created_at']);
+        }
+        if (!db.objectStoreNames.contains(RECOVERY_STORE)) {
+          db.createObjectStore(RECOVERY_STORE);
+        }
+      }
     };
     req.onsuccess = () => {
       req.result.onversionchange = () => {
@@ -67,7 +77,10 @@ function openDb(): Promise<IDBDatabase> {
       };
       resolve(req.result);
     };
-    req.onerror = () => reject(req.error ?? new Error('无法打开本地数据库'));
+    req.onerror = () => {
+      dbPromise = null;
+      reject(req.error ?? new Error('无法打开本地数据库'));
+    };
   });
   return dbPromise;
 }
@@ -238,7 +251,7 @@ export async function setSavedTrainingPlanScheduled(userId: string, planId: stri
       store.put({ ...selected, status: scheduled ? 'active' : 'archived' });
     };
     tx.oncomplete = () => resolve();
-    tx.onabort = () => reject(tx.error ?? new Error('无法启用这份课表'));
+    tx.onabort = () => reject(tx.error ?? new Error('无法启用这份训练计划'));
   });
 }
 
@@ -257,7 +270,7 @@ export async function saveActiveTrainingPlan(plan: TrainingPlanRecord, requireCu
       store.put({ ...plan, status: 'active' });
     };
     tx.oncomplete = () => resolve();
-    tx.onabort = () => reject(tx.error ?? new Error('当前课表已更换，请重新打开训练页'));
+    tx.onabort = () => reject(tx.error ?? new Error('当前训练计划已更换，请重新打开训练页'));
   });
 }
 

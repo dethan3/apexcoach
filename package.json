@@ -1,6 +1,6 @@
 {
   "name": "apexcoach",
-  "version": "0.1.0",
+  "version": "0.1.2",
   "license": "AGPL-3.0-only",
   "private": true,
   "type": "module",
@@ -13,6 +13,7 @@
     "dev:web": "pnpm --filter @apexcoach/web dev",
     "build": "pnpm --filter @apexcoach/shared build && pnpm --filter @apexcoach/web build",
     "typecheck": "pnpm --filter @apexcoach/web typecheck",
+    "kb:sync": "node scripts/export-static-knowledge.mjs",
     "kb:update": "git -C data/training-kb pull --ff-only && node scripts/export-static-knowledge.mjs"
   },
   "devDependencies": {

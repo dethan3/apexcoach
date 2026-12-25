@@ -136,6 +136,8 @@ export function ProfileView({ userId, onProfileReady, onPanelChange, onChallenge
   const [savingOnly, setSavingOnly] = useState(false);
   const [loadingProfile, setLoadingProfile] = useState(true);
   const [hasExistingProfile, setHasExistingProfile] = useState(false);
+  const [hasActivePlan, setHasActivePlan] = useState(false);
+  const [hasPlanHistory, setHasPlanHistory] = useState(false);
   const [editingWizard, setEditingWizard] = useState(false);
   const [committing, setCommitting] = useState(false);
   const [genStage, setGenStage] = useState(0);
@@ -152,9 +154,13 @@ export function ProfileView({ userId, onProfileReady, onPanelChange, onChallenge
 
   useEffect(() => {
     if (profileRevision === 0) setLoadingProfile(true);
-    api
-      .listProfiles()
-      .then((res) => {
+    Promise.all([api.listProfiles(), api.getPlans(userId)])
+      .then(([res, plansRes]) => {
+        const activePlanExists = plansRes.training_plans.length > 0;
+        const anyPlanExists = plansRes.training_history.length > 0;
+        setHasActivePlan(activePlanExists);
+        setHasPlanHistory(anyPlanExists);
+
         const found = res.profiles.find((p) => p.user_id === userId);
         if (!found) {
           setHasExistingProfile(false);
@@ -162,7 +168,9 @@ export function ProfileView({ userId, onProfileReady, onPanelChange, onChallenge
           return;
         }
         setHasExistingProfile(true);
-        setEditingWizard(false);
+        // If the profile was only auto-created by Fat Loss Challenge (no training plans at all),
+        // go straight into the plan-creation wizard instead of showing a fake "执行中" summary.
+        setEditingWizard(!anyPlanExists);
         setDisplayName(found.display_name);
         setSex(found.sex);
         if (found.age != null) setAge(String(found.age));
@@ -172,6 +180,20 @@ export function ProfileView({ userId, onProfileReady, onPanelChange, onChallenge
         setLevel(found.experience_level);
         setInjuries(found.injuries);
         const prefs = found.preferences as Record<string, unknown> | undefined;
+        const hasConfiguredPlanPrefs = Boolean(
+          anyPlanExists ||
+            found.equipment.length > 0 ||
+            (prefs && Object.keys(prefs).length > 0),
+        );
+        if (!hasConfiguredPlanPrefs) {
+          setScenes([]);
+          setPrimaryScene(null);
+          setTrainingWeekdays([]);
+          setSplitPreference(null);
+          setSessionDurationMin(null);
+          setFocusAreas([]);
+          return;
+        }
         const validIds: TrainingSceneId[] = ['full_gym', 'mini_gym', 'home_gear', 'bodyweight'];
         const parsedScenes = Array.isArray(prefs?.training_scenes)
           ? prefs.training_scenes.filter((scene): scene is TrainingSceneId =>
@@ -352,7 +374,7 @@ export function ProfileView({ userId, onProfileReady, onPanelChange, onChallenge
       await api.saveProfile(draft);
       setHasExistingProfile(true);
       setEditingWizard(false);
-      showToast('训练档案已更新（当前课表保持不变）', 'success');
+      showToast('训练档案已更新（当前训练计划保持不变）', 'success');
     } catch (err) {
       showToast(err instanceof Error ? err.message : '保存失败，请重试', 'error');
     } finally {
@@ -417,6 +439,8 @@ export function ProfileView({ userId, onProfileReady, onPanelChange, onChallenge
       });
       setPreviewResult(null);
       setHasExistingProfile(true);
+      setHasActivePlan(true);
+      setHasPlanHistory(true);
       setEditingWizard(false);
       showToast('专属训练与饮食方案已启用', 'success');
       onProfileReady(training_plan.plan_id);
@@ -543,7 +567,7 @@ export function ProfileView({ userId, onProfileReady, onPanelChange, onChallenge
 
         <div className="space-y-2">
           <div className="text-xs font-bold text-subtle">
-            课表结构（共 {tp.payload.days.length} 个循环日 · 按顺序轮转，每周 {trainingWeekdays.length} 练）
+            计划结构（共 {tp.payload.days.length} 个循环日 · 按顺序轮转，每周 {trainingWeekdays.length} 练）
           </div>
           <div className="grid gap-2 sm:grid-cols-2">
             {tp.payload.days.map((d) => (
@@ -624,10 +648,16 @@ export function ProfileView({ userId, onProfileReady, onPanelChange, onChallenge
                   <h2 className="truncate text-lg font-black tracking-tight text-fg sm:text-xl">
                     {displayName || '学员'}
                   </h2>
-                  <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#CCFF00]/15 px-2 py-0.5 text-[10px] font-bold text-accent">
-                    <CheckCircle2 className="h-3 w-3" />
-                    <span>执行中</span>
-                  </span>
+                  {hasActivePlan ? (
+                    <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#CCFF00]/15 px-2 py-0.5 text-[10px] font-bold text-accent">
+                      <CheckCircle2 className="h-3 w-3" />
+                      <span>执行中</span>
+                    </span>
+                  ) : (
+                    <span className="inline-flex shrink-0 items-center rounded-full bg-raised px-2 py-0.5 text-[10px] font-semibold text-muted">
+                      未启用计划
+                    </span>
+                  )}
                 </div>
                 <p className="mt-0.5 text-xs text-muted">
                   {sex ? SEX_LABELS[sex] : '未设置'}
@@ -711,9 +741,9 @@ export function ProfileView({ userId, onProfileReady, onPanelChange, onChallenge
               setStep(0);
               setEditingWizard(true);
             }}
-            className="volt-btn mt-5 w-full rounded-full py-3.5 text-sm font-black transition active:scale-[0.98] sm:hidden"
+            className="volt-btn mt-5 w-full rounded-full py-3.5 text-sm font-bold transition active:scale-[0.98] sm:hidden"
           >
-            修改档案 / 重新定制方案
+            {hasActivePlan ? '修改档案 / 重新定制计划' : '添加训练计划'}
           </button>
         </section>
         <TrainingPlanManager userId={userId} onChanged={() => {
@@ -740,21 +770,21 @@ export function ProfileView({ userId, onProfileReady, onPanelChange, onChallenge
       <div>
         <div className="flex items-center justify-between gap-2">
           {!embedded && (
-            <h2 className="text-xl font-black tracking-tight text-fg sm:text-2xl">
-              {hasExistingProfile ? '修改档案与重新定制' : '私教初评与档案'}
+            <h2 className="text-[22px] font-bold tracking-tight text-fg">
+              {hasPlanHistory ? '修改档案与计划' : '创建训练计划'}
             </h2>
           )}
           <div className="flex items-center gap-3">
-            {hasExistingProfile && (
+            {hasPlanHistory && (
               <button
                 type="button"
                 onClick={() => setEditingWizard(false)}
-                className="text-xs font-bold text-muted hover:text-fg"
+                className="text-[13px] font-semibold text-muted hover:text-fg"
               >
                 取消
               </button>
             )}
-            <span className="text-xs font-bold text-muted tabular-nums">
+            <span className="text-[13px] font-medium text-muted tabular-nums">
               第 {step + 1} / {STEP_LABELS.length} 步
             </span>
           </div>
@@ -940,7 +970,7 @@ export function ProfileView({ userId, onProfileReady, onPanelChange, onChallenge
           {scenes.length > 1 && (
             <div className="rounded-2xl border border-contrast/[0.08] bg-contrast/[0.02] p-4">
               <div className="mb-2.5 text-xs font-bold text-secondary">
-                更偏向以哪边为主？（主课表按它来排，另一边作为随时可切平替）
+                更偏向以哪边为主？（主计划按它来排，另一边作为随时可切平替）
               </div>
               <div className="flex flex-wrap gap-2">
                 {scenes.map((sid) => {
@@ -1233,73 +1263,86 @@ export function ProfileView({ userId, onProfileReady, onPanelChange, onChallenge
       )}
 
       {/* Navigation Footer */}
-      <div className={`flex items-center justify-between border-t border-contrast/[0.08] ${embedded ? sheetActions : 'pt-5'}`}>
-        {step > 0 ? (
-          <button
-            type="button"
-            onClick={() => goToStep(step - 1)}
-            className="inline-flex items-center gap-1.5 rounded-full border border-contrast/15 px-5 py-2.5 text-xs font-bold text-fg transition hover:bg-contrast/10"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            <span>上一步</span>
-          </button>
-        ) : (
-          <div />
-        )}
-
+      <div className={`border-t border-contrast/[0.06] ${embedded ? sheetActions : 'pt-5'}`}>
         {step < STEP_LABELS.length - 1 ? (
-          <div className="flex items-center gap-2">
-            {hasExistingProfile && (
+          <div className="flex items-center justify-between gap-2.5">
+            {step > 0 ? (
               <button
-                key="save-only-mid-btn"
                 type="button"
-                disabled={savingOnly}
-                onClick={handleSaveProfileOnly}
-                className="rounded-full border border-contrast/15 px-4 py-2.5 text-xs font-bold text-secondary transition hover:bg-contrast/10 disabled:opacity-50"
+                onClick={() => goToStep(step - 1)}
+                className="inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full bg-raised px-5 text-[14px] font-semibold text-fg transition active:scale-[0.97]"
               >
-                {savingOnly ? '保存中...' : '仅保存档案'}
+                <ArrowLeft className="size-4" />
+                <span>上一步</span>
               </button>
+            ) : (
+              <div />
             )}
-            <button
-              key="next-step-btn"
-              type="button"
-              onClick={(e) => {
-                e.preventDefault();
-                goToStep(step + 1);
-              }}
-              className="volt-btn inline-flex items-center gap-1.5 rounded-full px-6 py-2.5 text-xs font-black"
-            >
-              <span>下一步</span>
-              <ArrowRight className="h-3.5 w-3.5" />
-            </button>
+
+            <div className="flex items-center gap-2">
+              {hasPlanHistory && (
+                <button
+                  key="save-only-mid-btn"
+                  type="button"
+                  disabled={savingOnly}
+                  onClick={handleSaveProfileOnly}
+                  className="min-h-11 shrink-0 whitespace-nowrap rounded-full px-3.5 text-[13px] font-semibold text-muted transition hover:text-fg disabled:opacity-50"
+                >
+                  {savingOnly ? '保存中...' : '仅保存档案'}
+                </button>
+              )}
+              <button
+                key="next-step-btn"
+                type="button"
+                onClick={(e) => {
+                  e.preventDefault();
+                  goToStep(step + 1);
+                }}
+                className="volt-btn inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-6 text-[14px]"
+              >
+                <span>下一步</span>
+                <ArrowRight className="size-4" />
+              </button>
+            </div>
           </div>
         ) : (
-          <div className="flex flex-wrap items-center justify-end gap-2">
-            {hasExistingProfile && (
+          /* Clean inverted-pyramid (倒品字) footer: 2 equal buttons on top + full-width primary CTA below */
+          <div className="space-y-2.5">
+            <div className={hasExistingProfile ? 'grid grid-cols-2 gap-2.5' : 'flex'}>
               <button
-                key="save-only-end-btn"
                 type="button"
-                disabled={savingOnly}
-                onClick={handleSaveProfileOnly}
-                className="rounded-full border border-contrast/15 px-5 py-3 text-xs font-bold text-secondary transition hover:bg-contrast/10 disabled:opacity-50"
+                onClick={() => goToStep(step - 1)}
+                className="inline-flex min-h-11 w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-full bg-raised px-4 text-[14px] font-semibold text-fg transition active:scale-[0.97]"
               >
-                {savingOnly ? '保存中...' : '仅保存档案'}
+                <ArrowLeft className="size-4" />
+                <span>上一步</span>
               </button>
-            )}
+              {hasExistingProfile && (
+                <button
+                  key="save-only-end-btn"
+                  type="button"
+                  disabled={savingOnly}
+                  onClick={handleSaveProfileOnly}
+                  className="inline-flex min-h-11 w-full items-center justify-center whitespace-nowrap rounded-full bg-raised px-4 text-[14px] font-semibold text-secondary transition active:scale-[0.97] disabled:opacity-50"
+                >
+                  {savingOnly ? '保存中...' : '仅保存档案'}
+                </button>
+              )}
+            </div>
             <button
               key="submit-profile-btn"
               type="button"
               disabled={saving}
               onClick={() => handleSaveAndGenerate()}
-              className="volt-btn inline-flex items-center gap-2 rounded-full px-7 py-3 text-sm font-black disabled:opacity-50"
+              className="volt-btn inline-flex min-h-12 w-full items-center justify-center gap-2 whitespace-nowrap rounded-full text-[15px] disabled:opacity-50"
             >
-              <Sparkles className={`h-4 w-4 ${saving ? 'animate-spin' : ''}`} />
+              <Sparkles className={`size-4 ${saving ? 'animate-spin' : ''}`} />
               <span>
                 {saving
-                  ? '正在生成方案...'
-                  : hasExistingProfile
-                    ? '重新试算并预览新方案'
-                    : '生成并预览我的方案'}
+                  ? '正在生成计划...'
+                  : hasPlanHistory
+                    ? '重新生成并预览计划'
+                    : '生成并预览计划'}
               </span>
             </button>
           </div>

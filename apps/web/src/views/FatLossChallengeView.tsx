@@ -71,7 +71,7 @@ export function FatLossChallengeView({ userId, hasProfile, startSignup, onProfil
     void api.getPlans(userId).then((result) => {
       if (active) setPlans(result);
     }).catch(() => {
-      if (active) showToast('无法读取力量课表', 'error');
+      if (active) showToast('无法读取训练计划', 'error');
     });
     return () => { active = false; };
   }, [hasProfile, userId]);
@@ -98,9 +98,9 @@ export function FatLossChallengeView({ userId, hasProfile, startSignup, onProfil
       setPlans(updatedPlans);
       setTodayCardio(today.preview.today_cardio);
       setChoosingStrength(false);
-      showToast('力量课表已加入训练表', 'success');
+      showToast('训练计划已加入日程', 'success');
     } catch (error) {
-      showToast(error instanceof Error ? error.message : '无法添加力量课表，请重试', 'error');
+      showToast(error instanceof Error ? error.message : '无法添加训练计划，请重试', 'error');
     } finally {
       setBusy(false);
     }
@@ -165,7 +165,7 @@ export function FatLossChallengeView({ userId, hasProfile, startSignup, onProfil
         <div aria-hidden="true" className="absolute inset-0 -z-10 bg-gradient-to-tr from-[#080908] via-[#080908]/80 to-[#080908]/20" />
         <div className="text-xs font-bold text-[#CCFF00]">40 天减脂训练</div>
         <h2 className="mt-2 text-3xl font-black tracking-tight sm:text-5xl">{CHALLENGE_TITLE}</h2>
-        <p className="mt-2 max-w-xs text-sm leading-relaxed text-white/85">力量照自己的课表练，也可以加一套三分化。原方案每周 6 次有氧，每次 30–40 分钟，首选爬楼。同一天先练力量，再做有氧。</p>
+        <p className="mt-2 max-w-xs text-sm leading-relaxed text-white/85">力量照自己的训练计划练，也可以加一套三分化。原方案每周 6 次有氧，每次 30–40 分钟，首选爬楼。同一天先练力量，再做有氧。</p>
         <a href={CHALLENGE_VIDEO} target="_blank" rel="noopener noreferrer"
           className="mt-2 inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-[#CCFF00]">
           谭成义 · 专题原视频 <ArrowUpRight className="size-4" aria-hidden="true" />
@@ -188,7 +188,7 @@ export function FatLossChallengeView({ userId, hasProfile, startSignup, onProfil
             <button type="button" aria-expanded={choosingStrength} aria-controls={choosingStrength ? 'challenge-strength-options' : undefined}
               disabled={busy} onClick={() => setChoosingStrength((value) => !value)}
               className="min-h-11 text-sm font-bold text-accent disabled:opacity-50">
-              {choosingStrength ? '收起' : '添加力量课表'}
+              {choosingStrength ? '收起' : '添加训练计划'}
             </button>
           </div>
           {plans && (plans.training_plans.length ? (
@@ -197,7 +197,7 @@ export function FatLossChallengeView({ userId, hasProfile, startSignup, onProfil
                 <li key={plan.plan_id} className="break-words text-sm text-fg">{plan.title}</li>
               ))}
             </ul>
-          ) : <p className="text-sm text-muted">还没有力量课表。可以启用以前的课表，或按场地添加一套三分化。</p>)}
+          ) : <p className="text-sm text-muted">还没有训练计划。可以启用以前的计划，或按场地添加一套三分化。</p>)}
           {choosingStrength && (
             <div id="challenge-strength-options" className="space-y-3 border-t border-contrast/10 pt-3">
               {savedStrength.length > 0 && (
@@ -211,7 +211,7 @@ export function FatLossChallengeView({ userId, hasProfile, startSignup, onProfil
                   ))}
                 </ul>
               )}
-              <p className="text-xs text-muted">新课表每周 3 练，之后可在训练档案里调整训练日。</p>
+              <p className="text-xs text-muted">新计划每周 3 练，之后可在训练档案里调整训练日。</p>
               <div className="grid grid-cols-2 gap-2">
                 <button type="button" disabled={busy} onClick={() => void addStrength({ home: true })} className={choiceClass}>添加居家三分化</button>
                 <button type="button" disabled={busy} onClick={() => void addStrength({ home: false })} className={choiceClass}>添加健身房三分化</button>
@@ -343,7 +343,7 @@ export function FatLossChallengeView({ userId, hasProfile, startSignup, onProfil
       {exitOpen && (
         <BottomSheet title="退出挑战" onClose={() => { if (!busy) setExitOpen(false); }} desktopCentered>
           <div className="safe-pb space-y-4 px-5 pt-4">
-            <p className="text-sm leading-relaxed text-muted">退出后，训练表会移除挑战有氧安排。力量课表和已经记录的有氧都保留。</p>
+            <p className="text-sm leading-relaxed text-muted">退出后，日程会移除挑战有氧安排。训练计划和已经记录的有氧都保留。</p>
             <div className="grid grid-cols-2 gap-2">
               <button type="button" disabled={busy} onClick={() => setExitOpen(false)} className="min-h-11 rounded-xl border border-contrast/15 text-sm font-bold text-fg">取消</button>
               <button type="button" disabled={busy} onClick={() => void confirmExit()} className="min-h-11 rounded-xl bg-danger/10 text-sm font-bold text-danger disabled:opacity-50">确认退出</button>

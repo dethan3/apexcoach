@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
   Award,
-  BarChart3,
   CheckCircle,
   ChevronDown,
   ChevronUp,
@@ -75,8 +74,8 @@ export function ReviewsView({ userId }: Props) {
   if (loading) {
     return (
       <div className="space-y-4">
-        <div className="h-28 animate-pulse rounded-[24px] bg-raised" />
-        <div className="h-56 animate-pulse rounded-[24px] bg-raised" />
+        <div className="h-24 animate-pulse rounded-[20px] bg-surface" />
+        <div className="h-56 animate-pulse rounded-[20px] bg-surface" />
       </div>
     );
   }
@@ -94,32 +93,28 @@ export function ReviewsView({ userId }: Props) {
     .map((s) => ({ label: s.session_date.slice(5), value: Math.round(s.total_tonnage_kg) }));
 
   return (
-    <div className="space-y-5">
-      <div className="apple-card flex flex-wrap items-center justify-between gap-4 p-5 sm:p-6">
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-end justify-between gap-3 px-1">
         <div>
-          <h2 className="text-xl font-black tracking-tight text-fg sm:text-2xl">
-            训练进度与变化
-          </h2>
-          <p className="mt-1 text-xs text-muted">
-            记录每一次微小累积，观察力量增长与体重变化趋势
-          </p>
+          <h2 className="text-[22px] font-bold tracking-tight text-fg">训练进度与变化</h2>
+          <p className="mt-0.5 text-[13px] text-muted">力量增长与体重变化趋势</p>
         </div>
         {sessionCount >= 3 && (
           <div className="flex flex-wrap gap-2">
             <button
               onClick={() => handleRunReview('10_day')}
               disabled={running}
-              className="volt-btn inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs transition active:scale-95 disabled:opacity-50"
+              className="volt-btn inline-flex min-h-9 items-center gap-1.5 rounded-full px-4 text-[13px] disabled:opacity-50"
             >
-              <ClipboardCheck className="h-3.5 w-3.5" />
+              <ClipboardCheck className="size-3.5" />
               <span>10 天小结</span>
             </button>
             <button
               onClick={() => handleRunReview('4_week')}
               disabled={running}
-              className="inline-flex items-center gap-1.5 rounded-full bg-contrast/10 px-4 py-2 text-xs font-bold text-fg transition hover:bg-contrast/20 active:scale-95 disabled:opacity-50"
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-surface px-4 text-[13px] font-semibold text-fg transition active:bg-raised disabled:opacity-50"
             >
-              <Award className="h-3.5 w-3.5 text-accent" />
+              <Award className="size-3.5 text-accent" />
               <span>4 周小结</span>
             </button>
           </div>
@@ -127,19 +122,15 @@ export function ReviewsView({ userId }: Props) {
       </div>
 
       {sessionCount < 3 && !latestReport && (
-        <div className="apple-card border border-contrast/[0.08] p-6 text-center">
-          <div className="text-base font-extrabold text-fg">
-            已完成 {sessionCount} 次训练记录
-          </div>
-          <p className="mx-auto mt-1.5 max-w-md text-xs leading-relaxed text-muted">
-            前期先专注把动作做稳、养成节奏就好。累计完成 3 次训练后，这里会自动为你绘制力量趋势曲线并解锁阶段小结。
-          </p>
-          <div className="mx-auto mt-4 flex max-w-xs items-center justify-center gap-2">
+        <div className="apple-card p-6 text-center">
+          <div className="text-[16px] font-bold text-fg">已完成 {sessionCount} 次训练</div>
+          <p className="mx-auto mt-1 text-[13px] text-muted">满 3 次训练解锁阶段小结</p>
+          <div className="mx-auto mt-4 flex max-w-[200px] items-center justify-center gap-2">
             {[1, 2, 3].map((step) => (
               <div
                 key={step}
-                className={`h-2 flex-1 rounded-full ${
-                  sessionCount >= step ? 'bg-[#CCFF00]' : 'bg-contrast/10'
+                className={`h-1.5 flex-1 rounded-full ${
+                  sessionCount >= step ? 'bg-[#CCFF00]' : 'bg-raised'
                 }`}
               />
             ))}
@@ -147,79 +138,73 @@ export function ReviewsView({ userId }: Props) {
         </div>
       )}
 
-      <div className="grid gap-4 md:grid-cols-2">
+      <div className="grid gap-3 md:grid-cols-2">
         <TrendChart title="空腹体重趋势" unit="kg" points={weightPoints} color="var(--app-success)" />
         <TrendChart title="单次训练有效容量" unit="kg" points={tonnagePoints} />
       </div>
 
       {latestReport ? (
-        <div className="apple-card p-5 sm:p-6">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-base font-black text-fg">
-              <BarChart3 className="h-5 w-5 text-accent" />
-              <span>
-                {latestReport.period_type === '10_day' ? '10 天阶段小结' : '4 周阶段小结'}（
-                {latestReport.start_date} ~ {latestReport.end_date}）
-              </span>
-            </div>
-            <span className="text-xs text-faint tabular-nums">
-              {latestReport.created_at.slice(0, 16).replace('T', ' ')}
+        <div>
+          <div className="mb-2.5 flex items-center justify-between px-1">
+            <span className="text-[13px] font-semibold text-muted">
+              {latestReport.period_type === '10_day' ? '10 天小结' : '4 周小结'} ·{' '}
+              {latestReport.start_date} ~ {latestReport.end_date}
+            </span>
+            <span className="text-[12px] text-faint tabular-nums">
+              {latestReport.created_at.slice(5, 16).replace('T', ' ')}
             </span>
           </div>
+          <div className="apple-card p-5 sm:p-6">
+            <div className="grid grid-cols-2 gap-3 tabular-nums sm:grid-cols-4">
+              <div className="rounded-xl bg-raised p-3.5">
+                <div className="text-[12px] font-medium text-muted">完成次数</div>
+                <div className="mt-1 text-[24px] font-bold leading-none text-fg">
+                  {latestReport.payload.sessions_completed}
+                </div>
+              </div>
+              <div className="rounded-xl bg-raised p-3.5">
+                <div className="text-[12px] font-medium text-muted">累计容量</div>
+                <div className="mt-1 text-[24px] font-bold leading-none text-fg">
+                  {Math.round(latestReport.payload.total_tonnage_kg).toLocaleString()}
+                  <span className="ml-0.5 text-[12px] font-medium text-muted">kg</span>
+                </div>
+              </div>
+              <div className="rounded-xl bg-raised p-3.5">
+                <div className="text-[12px] font-medium text-muted">体重变化</div>
+                <div className="mt-1 text-[24px] font-bold leading-none text-success">
+                  {latestReport.payload.weight_trend.delta_kg != null
+                    ? `${latestReport.payload.weight_trend.delta_kg > 0 ? '+' : ''}${latestReport.payload.weight_trend.delta_kg}`
+                    : '--'}
+                </div>
+              </div>
+              <div className="rounded-xl bg-raised p-3.5">
+                <div className="text-[12px] font-medium text-muted">恢复状态</div>
+                <div className="mt-1.5 text-[16px] font-bold text-fg">
+                  {latestReport.payload.fatigue.light === 'green'
+                    ? '良好'
+                    : latestReport.payload.fatigue.light === 'yellow'
+                      ? '轻度疲劳'
+                      : '建议插休'}
+                </div>
+              </div>
+            </div>
 
-          <div className="mt-4 grid grid-cols-2 gap-3 tabular-nums sm:grid-cols-4">
-            <div className="rounded-2xl border border-contrast/[0.07] bg-contrast/[0.03] p-4">
-              <div className="text-[11px] font-medium text-faint">完成次数</div>
-              <div className="mt-1 text-2xl font-black text-fg">
-                {latestReport.payload.sessions_completed}
-              </div>
-            </div>
-            <div className="rounded-2xl border border-contrast/[0.07] bg-contrast/[0.03] p-4">
-              <div className="text-[11px] font-medium text-faint">累计容量</div>
-              <div className="mt-1 text-2xl font-black text-accent">
-                {latestReport.payload.total_tonnage_kg}
-                <span className="ml-0.5 text-xs">kg</span>
-              </div>
-            </div>
-            <div className="rounded-2xl border border-contrast/[0.07] bg-contrast/[0.03] p-4">
-              <div className="text-[11px] font-medium text-faint">体重变化</div>
-              <div className="mt-1 text-2xl font-black text-success">
-                {latestReport.payload.weight_trend.delta_kg != null
-                  ? `${latestReport.payload.weight_trend.delta_kg > 0 ? '+' : ''}${latestReport.payload.weight_trend.delta_kg}`
-                  : '--'}
-              </div>
-            </div>
-            <div className="rounded-2xl border border-contrast/[0.07] bg-contrast/[0.03] p-4">
-              <div className="text-[11px] font-medium text-faint">恢复状态</div>
-              <div className="mt-1 text-xl font-black text-fg">
-                {latestReport.payload.fatigue.light === 'green'
-                  ? '● 良好'
-                  : latestReport.payload.fatigue.light === 'yellow'
-                    ? '● 轻度疲劳'
-                    : '● 建议插休'}
-              </div>
-            </div>
-          </div>
+            <p className="mt-4 text-[13px] leading-relaxed text-subtle">
+              <strong className="font-semibold text-fg">体成分趋势：</strong>
+              {latestReport.payload.weight_trend.verdict}
+            </p>
 
-          <div className="mt-4 rounded-2xl bg-inset p-4 text-xs leading-relaxed text-subtle">
-            <strong className="text-fg">体成分趋势评判：</strong>
-            {latestReport.payload.weight_trend.verdict}
-          </div>
-
-          <div className="mt-5">
-            <div className="mb-2.5 text-xs font-bold text-accent">下阶段调整建议</div>
-            <ul className="space-y-2 text-sm">
-              {latestReport.payload.prescriptions.map((p, i) => (
-                <li
-                  key={i}
-                  className="flex items-start gap-2.5 rounded-2xl bg-inset px-4 py-3 text-secondary"
-                >
-                  <CheckCircle className="mt-0.5 h-4 w-4 shrink-0 text-accent" />
-                  <span>{p}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
+            <div className="mt-4 border-t border-contrast/[0.06] pt-4">
+              <div className="mb-2 text-[13px] font-semibold text-muted">下阶段建议</div>
+              <ul className="space-y-2 text-[14px]">
+                {latestReport.payload.prescriptions.map((p, i) => (
+                  <li key={i} className="flex items-start gap-2 text-secondary">
+                    <CheckCircle className="mt-0.5 size-4 shrink-0 text-accent" />
+                    <span>{p}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
 
           {latestReport.payload.exercise_progress.length > 0 && (
             <div className="mt-5 overflow-x-auto">
@@ -274,23 +259,24 @@ export function ReviewsView({ userId }: Props) {
               </table>
             </div>
           )}
+          </div>
         </div>
       ) : sessionCount >= 3 ? (
-        <div className="apple-card p-8 text-center text-sm text-muted">
-          你已累计完成 {sessionCount} 次训练，点右上角「10 天小结」或「4 周小结」即可生成阶段分析。
+        <div className="apple-card p-6 text-center text-[13px] text-muted">
+          已完成 {sessionCount} 次训练，点右上角生成阶段小结
         </div>
       ) : null}
 
-      <div className="apple-card p-5">
-        <div className="mb-3 flex items-center justify-between text-xs font-bold text-subtle">
-          <span>近期训练记录（{data?.sessions.length ?? 0}）</span>
+      <div>
+        <div className="mb-2.5 flex items-center justify-between px-1 text-[13px] font-semibold text-muted">
+          <span>近期训练记录 · {data?.sessions.length ?? 0}</span>
           {(data?.sessions.length ?? 0) > 0 && (
-            <span className="text-[11px] font-normal text-faint">点击展开查看每组明细</span>
+            <span className="text-[12px] font-normal text-faint">点击展开明细</span>
           )}
         </div>
-        {data?.sessions.length ? (
-          <div className="space-y-2">
-            {data.sessions.map((s) => {
+        <div className="apple-card divide-y divide-contrast/[0.06] px-4">
+          {data?.sessions.length ? (
+            data.sessions.map((s) => {
               const isOpen = expandedSessionId === s.session_id;
               const grouped = new Map<string, typeof s.sets>();
               for (const set of s.sets) {
@@ -299,28 +285,25 @@ export function ReviewsView({ userId }: Props) {
                 grouped.set(set.exercise_name, list);
               }
               return (
-                <div
-                  key={s.session_id}
-                  className="overflow-hidden rounded-2xl border border-contrast/[0.06] bg-inset"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-xs tabular-nums">
+                <div key={s.session_id} className="py-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-[13px] tabular-nums">
                     <button
                       type="button"
                       onClick={() => setExpandedSessionId(isOpen ? null : s.session_id)}
                       className="flex flex-1 flex-wrap items-center justify-between gap-2 text-left"
                     >
                       <div>
-                        <span className="font-bold text-fg">{s.day_label}</span>
-                        <span className="ml-2 text-faint">{s.session_date}</span>
+                        <span className="text-[15px] font-semibold text-fg">{s.day_label}</span>
+                        <span className="ml-2 text-[12px] text-faint">{s.session_date}</span>
                       </div>
-                      <div className="flex items-center gap-3 text-subtle">
+                      <div className="flex items-center gap-3 text-muted">
                         <span>{s.sets.length} 组</span>
-                        <span className="font-bold text-accent">{s.total_tonnage_kg} kg</span>
-                        {s.pain_reported && <span className="font-bold text-danger">⚠ 痛感</span>}
+                        <span className="font-semibold text-fg">{s.total_tonnage_kg} kg</span>
+                        {s.pain_reported && <span className="font-medium text-danger">不适</span>}
                         {isOpen ? (
-                          <ChevronUp className="h-3.5 w-3.5 text-faint" />
+                          <ChevronUp className="size-4 text-faint" />
                         ) : (
-                          <ChevronDown className="h-3.5 w-3.5 text-faint" />
+                          <ChevronDown className="size-4 text-faint" />
                         )}
                       </div>
                     </button>
@@ -335,28 +318,28 @@ export function ReviewsView({ userId }: Props) {
                       }
                       aria-label="删除此次记录"
                       title="删除此次记录"
-                      className="ml-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-faint transition hover:bg-contrast/10 hover:text-danger"
+                      className="ml-1 flex size-8 shrink-0 items-center justify-center rounded-full text-faint transition hover:text-danger"
                     >
-                      <Trash2 className="h-3.5 w-3.5" />
+                      <Trash2 className="size-3.5" />
                     </button>
                   </div>
 
                   {isOpen && (
-                    <div className="space-y-2 border-t border-contrast/[0.06] px-4 py-3 text-xs">
+                    <div className="space-y-2.5 pb-3 pt-1 text-[13px]">
                       {Array.from(grouped.entries()).map(([exName, exSets]) => (
                         <div key={exName} className="space-y-1">
-                          <div className="font-bold text-secondary">{exName}</div>
+                          <div className="font-semibold text-secondary">{exName}</div>
                           <div className="flex flex-wrap gap-1.5 tabular-nums">
                             {exSets.map((st) => (
                               <span
                                 key={st.set_id}
-                                className={`rounded-lg px-2.5 py-1 text-[11px] ${
+                                className={`rounded-lg px-2.5 py-1 text-[12px] ${
                                   st.pain_flag
-                                    ? 'bg-[#FA114F]/15 text-danger'
-                                    : 'bg-contrast/[0.05] text-subtle'
+                                    ? 'bg-[#FF453A]/15 text-danger'
+                                    : 'bg-raised text-subtle'
                                 }`}
                               >
-                                第{st.set_number}组：{st.weight_kg}kg × {st.reps}
+                                {st.weight_kg}kg × {st.reps}
                                 {st.rpe != null ? ` · RPE ${st.rpe}` : ''}
                                 {st.pain_flag ? ' ⚠' : ''}
                               </span>
@@ -368,11 +351,11 @@ export function ReviewsView({ userId }: Props) {
                   )}
                 </div>
               );
-            })}
-          </div>
-        ) : (
-          <div className="text-xs text-faint">暂无训练记录</div>
-        )}
+            })
+          ) : (
+            <div className="py-5 text-center text-[13px] text-faint">暂无训练记录</div>
+          )}
+        </div>
       </div>
 
       {deleteTarget && (

@@ -49,7 +49,28 @@ export interface BookListItem {
   size_kb: number;
 }
 
+interface IndexedCard {
+  card: KnowledgeCardRecord;
+  titleLower: string;
+  conceptsLower: string;
+  payloadLower: string;
+}
+
+interface IndexedClaim {
+  claim: StaticClaimRecord;
+  conceptLower: string;
+  stanceLower: string;
+  ctxLower: string;
+}
+
+interface KnowledgeSearchIndex {
+  bundle: StaticKnowledgeBundle;
+  cards: IndexedCard[];
+  claims: IndexedClaim[];
+}
+
 let bundlePromise: Promise<StaticKnowledgeBundle> | null = null;
+let searchIndexCache: KnowledgeSearchIndex | null = null;
 let booksIndexPromise: Promise<BookListItem[]> | null = null;
 const bookContentCache = new Map<string, string>();
 
@@ -62,19 +83,48 @@ export async function loadKnowledgeBundle(): Promise<StaticKnowledgeBundle> {
       })
       .catch((error: unknown) => {
         bundlePromise = null;
+        searchIndexCache = null;
         throw error;
       });
   }
   return bundlePromise;
 }
 
+async function loadSearchIndex(): Promise<KnowledgeSearchIndex> {
+  const bundle = await loadKnowledgeBundle();
+  if (searchIndexCache && searchIndexCache.bundle === bundle) {
+    return searchIndexCache;
+  }
+  searchIndexCache = {
+    bundle,
+    cards: bundle.cards.map((card) => ({
+      card,
+      titleLower: card.title.toLowerCase(),
+      conceptsLower: card.concepts.join(' ').toLowerCase(),
+      payloadLower: JSON.stringify(card.payload ?? {}).toLowerCase(),
+    })),
+    claims: bundle.claims.map((claim) => ({
+      claim,
+      conceptLower: claim.concept.toLowerCase(),
+      stanceLower: claim.stance.toLowerCase(),
+      ctxLower: claim.applicable_context.toLowerCase(),
+    })),
+  };
+  return searchIndexCache;
+}
+
 export async function listStaticBooks(): Promise<BookListItem[]> {
   if (!booksIndexPromise) {
-    booksIndexPromise = fetch('/books/index.json').then(async (res) => {
-      if (!res.ok) throw new Error('无法加载专题手册目录');
-      const data = (await res.json()) as { books: BookListItem[] };
-      return data.books ?? [];
-    });
+    booksIndexPromise = fetch('/books/index.json')
+      .then(async (res) => {
+        if (!res.ok) throw new Error('无法加载专题手册目录');
+        const data = (await res.json()) as { books: BookListItem[] };
+        return data.books ?? [];
+      })
+      .catch((error: unknown) => {
+        booksIndexPromise = null;
+        throw error;
+      });
   }
   return booksIndexPromise;
 }
@@ -157,12 +207,12 @@ export async function searchStaticKnowledge(
     claimTopK?: number;
   },
 ) {
-  const bundle = await loadKnowledgeBundle();
+  const { bundle, cards, claims } = await loadSearchIndex();
   const tokens = tokenizeQuery(query);
   const fullQueryLower = query.trim().toLowerCase();
 
   const cardScores: Array<{ card: KnowledgeCardRecord; score: number }> = [];
-  for (const card of bundle.cards) {
+  for (const { card, titleLower, conceptsLower, payloadLower } of cards) {
     if (options?.domain && card.domain !== options.domain) continue;
     if (options?.cardTypes && options.cardTypes.length > 0 && !options.cardTypes.includes(card.card_type)) {
       continue;
@@ -174,10 +224,6 @@ export async function searchStaticKnowledge(
     ) {
       continue;
     }
-
-    const titleLower = card.title.toLowerCase();
-    const conceptsLower = card.concepts.join(' ').toLowerCase();
-    const payloadLower = JSON.stringify(card.payload ?? {}).toLowerCase();
 
     let score = 0;
     if (fullQueryLower && titleLower.includes(fullQueryLower)) score += 14;
@@ -203,11 +249,8 @@ export async function searchStaticKnowledge(
   }));
 
   const claimScores: Array<{ claim: StaticClaimRecord; score: number }> = [];
-  for (const claim of bundle.claims) {
+  for (const { claim, conceptLower, stanceLower, ctxLower } of claims) {
     if (options?.domain && claim.domain !== options.domain) continue;
-    const conceptLower = claim.concept.toLowerCase();
-    const stanceLower = claim.stance.toLowerCase();
-    const ctxLower = claim.applicable_context.toLowerCase();
     let score = 0;
     if (fullQueryLower && conceptLower.includes(fullQueryLower)) score += 10;
     for (const tok of tokens) {

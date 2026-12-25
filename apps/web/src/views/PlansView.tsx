@@ -121,8 +121,8 @@ export function PlansView({
   if (loading) {
     return (
       <div className="space-y-4">
-        <div className="h-32 animate-pulse rounded-[24px] bg-raised" />
-        <div className="h-64 animate-pulse rounded-[24px] bg-raised" />
+        <div className="h-28 animate-pulse rounded-[20px] bg-surface" />
+        <div className="h-64 animate-pulse rounded-[20px] bg-surface" />
       </div>
     );
   }
@@ -133,13 +133,13 @@ export function PlansView({
   const np = data?.nutrition_plan;
 
   const planTabs = (
-    <div role="group" aria-label="规划类型" className="inline-flex rounded-full border border-contrast/10 bg-contrast/[0.04] p-1">
+    <div role="group" aria-label="规划类型" className="grid grid-cols-2 gap-1 rounded-xl bg-surface p-1 sm:inline-grid sm:w-auto">
       <button
         type="button"
         aria-pressed={subTab === 'training'}
         onClick={() => setSubTab('training')}
-        className={`flex items-center gap-1.5 rounded-full px-5 py-2 text-xs font-bold transition sm:text-sm ${
-          subTab === 'training' ? 'bg-[#CCFF00] text-black' : 'text-muted hover:text-fg'
+        className={`flex min-h-9 items-center justify-center gap-1.5 rounded-lg px-5 text-[13px] font-semibold transition ${
+          subTab === 'training' ? 'bg-fg text-canvas' : 'text-muted hover:text-fg'
         }`}
       >
         <Calendar className="size-4" aria-hidden="true" />
@@ -149,11 +149,11 @@ export function PlansView({
         type="button"
         aria-pressed={subTab === 'nutrition'}
         onClick={() => setSubTab('nutrition')}
-        className={`flex items-center gap-1.5 rounded-full px-5 py-2 text-xs font-bold transition sm:text-sm ${
-          subTab === 'nutrition' ? 'bg-[#CCFF00] text-black' : 'text-muted hover:text-fg'
+        className={`flex min-h-9 items-center justify-center gap-1.5 rounded-lg px-5 text-[13px] font-semibold transition ${
+          subTab === 'nutrition' ? 'bg-fg text-canvas' : 'text-muted hover:text-fg'
         }`}
       >
-        <Utensils className="h-4 w-4" />
+        <Utensils className="size-4" />
         <span>饮食与补剂</span>
       </button>
     </div>

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   Activity,
   BookOpen,
@@ -10,20 +10,51 @@ import {
   WifiOff,
 } from 'lucide-react';
 import { api, type AuthUser } from './api';
-import { AccountSettingsModal, type ThemePreference } from './components/AccountSettingsModal';
+import type { ThemePreference } from './components/AccountSettingsModal';
 import { AppLockScreen } from './components/AppLockScreen';
-import { ProfileCreationSheet } from './components/ProfileCreationSheet';
 import { ToastHost } from './components/Toast';
+import { WorkoutRestDock } from './components/WorkoutRestTimer';
+import { useRestTimer } from './hooks/useRestTimer';
 import { getAppLockConfig } from './local/applock';
-import { FatLossChallengeView } from './views/FatLossChallengeView';
-import { LandingView } from './views/LandingView';
-import { MorningLogView } from './views/MorningLogView';
-import { PlansView } from './views/PlansView';
-import { ProfileView } from './views/ProfileView';
-import { ReviewsView } from './views/ReviewsView';
 import { SummaryView } from './views/SummaryView';
 import { TodayView } from './views/TodayView';
-import { WikiView } from './views/WikiView';
+
+const AccountSettingsModal = lazy(() =>
+  import('./components/AccountSettingsModal').then((m) => ({ default: m.AccountSettingsModal })),
+);
+const ProfileCreationSheet = lazy(() =>
+  import('./components/ProfileCreationSheet').then((m) => ({ default: m.ProfileCreationSheet })),
+);
+const FatLossChallengeView = lazy(() =>
+  import('./views/FatLossChallengeView').then((m) => ({ default: m.FatLossChallengeView })),
+);
+const LandingView = lazy(() =>
+  import('./views/LandingView').then((m) => ({ default: m.LandingView })),
+);
+const MorningLogView = lazy(() =>
+  import('./views/MorningLogView').then((m) => ({ default: m.MorningLogView })),
+);
+const PlansView = lazy(() =>
+  import('./views/PlansView').then((m) => ({ default: m.PlansView })),
+);
+const ProfileView = lazy(() =>
+  import('./views/ProfileView').then((m) => ({ default: m.ProfileView })),
+);
+const ReviewsView = lazy(() =>
+  import('./views/ReviewsView').then((m) => ({ default: m.ReviewsView })),
+);
+const WikiView = lazy(() =>
+  import('./views/WikiView').then((m) => ({ default: m.WikiView })),
+);
+
+function ViewFallback() {
+  return (
+    <div className="space-y-4">
+      <div className="h-36 animate-pulse rounded-[28px] bg-raised" />
+      <div className="h-48 animate-pulse rounded-[24px] bg-raised" />
+    </div>
+  );
+}
 
 const PAGE_TITLES = {
   summary: '摘要',
@@ -112,6 +143,8 @@ export function App() {
   const [booting, setBooting] = useState(true);
   const [localUser, setLocalUser] = useState<AuthUser | null>(null);
   const [locked, setLocked] = useState<boolean>(() => getAppLockConfig().enabled);
+  const restTimer = useRestTimer(localUser?.user_id);
+  const hiddenAtRef = useRef<number | null>(null);
   const [scrollMode, setScrollMode] = useState<'top' | 'compact' | 'hidden'>('top');
   const lastScrollYRef = useRef(0);
   const [theme, setTheme] = useState<ThemePreference>(() => {
@@ -193,11 +226,29 @@ export function App() {
 
     const onOnline = () => setOnline(true);
     const onOffline = () => setOnline(false);
+    const onVisibilityChange = () => {
+      const cfg = getAppLockConfig();
+      if (!cfg.enabled || cfg.autoLockMinutes < 0) {
+        hiddenAtRef.current = null;
+        return;
+      }
+      if (document.visibilityState === 'hidden') {
+        hiddenAtRef.current = Date.now();
+      } else if (document.visibilityState === 'visible' && hiddenAtRef.current !== null) {
+        const elapsedMs = Date.now() - hiddenAtRef.current;
+        hiddenAtRef.current = null;
+        if (elapsedMs >= cfg.autoLockMinutes * 60_000) {
+          setLocked(true);
+        }
+      }
+    };
     window.addEventListener('online', onOnline);
     window.addEventListener('offline', onOffline);
+    document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
     };
   }, []);
 
@@ -374,7 +425,11 @@ export function App() {
   }
 
   if (introOpen) {
-    return <LandingView onFinish={finishIntro} />;
+    return (
+      <Suspense fallback={<div className="min-h-screen bg-canvas" />}>
+        <LandingView onFinish={finishIntro} />
+      </Suspense>
+    );
   }
   const isActiveWorkspace = localUser != null;
   const profileSheetOpen = route.page === 'profile' && Boolean(route.backgroundTab);
@@ -571,42 +626,44 @@ export function App() {
                 />
               </div>
             )}
-            {contentPage === 'plans' && (
-              <PlansView
-                userId={localUser.user_id}
-                hasProfile={hasProfile}
-                initialSubTab={plansIntent.subTab}
-                initialMacroMode={plansIntent.macroMode}
-                initialPlanId={plansIntent.planId}
-                intentNonce={plansIntent.nonce}
-                trainingDataRevision={trainingDataRevision}
-                onGoToProfile={(subTab) => {
-                  setPlansIntent((intent) => ({ ...intent, subTab }));
-                  navigateMember('profile');
-                }}
-              />
-            )}
-            {contentPage === 'reviews' && <ReviewsView userId={localUser.user_id} />}
-            {contentPage === 'morning' && <MorningLogView userId={localUser.user_id} onLogSaved={() => setTrainingDataRevision((value) => value + 1)} />}
-            {contentPage === 'wiki' && <WikiView />}
-            {contentPage === 'challenge' && (
-              <FatLossChallengeView
-                userId={localUser.user_id}
-                hasProfile={hasProfile}
-                startSignup={route.challengeSignup === true}
-                onProfileReady={syncProfileState}
-                onProgressChanged={() => setTrainingDataRevision((value) => value + 1)}
-                onMorning={() => navigateMember('morning')}
-              />
-            )}
-            {contentPage === 'profile' && (
-              <ProfileView
-                userId={localUser.user_id}
-                onProfileReady={handleProfileReady}
-                onChallengeSignup={() => openSubpage('challenge', true)}
-                onPlansChanged={() => setTrainingDataRevision((value) => value + 1)}
-              />
-            )}
+            <Suspense fallback={<ViewFallback />}>
+              {contentPage === 'plans' && (
+                <PlansView
+                  userId={localUser.user_id}
+                  hasProfile={hasProfile}
+                  initialSubTab={plansIntent.subTab}
+                  initialMacroMode={plansIntent.macroMode}
+                  initialPlanId={plansIntent.planId}
+                  intentNonce={plansIntent.nonce}
+                  trainingDataRevision={trainingDataRevision}
+                  onGoToProfile={(subTab) => {
+                    setPlansIntent((intent) => ({ ...intent, subTab }));
+                    navigateMember('profile');
+                  }}
+                />
+              )}
+              {contentPage === 'reviews' && <ReviewsView userId={localUser.user_id} />}
+              {contentPage === 'morning' && <MorningLogView userId={localUser.user_id} onLogSaved={() => setTrainingDataRevision((value) => value + 1)} />}
+              {contentPage === 'wiki' && <WikiView />}
+              {contentPage === 'challenge' && (
+                <FatLossChallengeView
+                  userId={localUser.user_id}
+                  hasProfile={hasProfile}
+                  startSignup={route.challengeSignup === true}
+                  onProfileReady={syncProfileState}
+                  onProgressChanged={() => setTrainingDataRevision((value) => value + 1)}
+                  onMorning={() => navigateMember('morning')}
+                />
+              )}
+              {contentPage === 'profile' && (
+                <ProfileView
+                  userId={localUser.user_id}
+                  onProfileReady={handleProfileReady}
+                  onChallengeSignup={() => openSubpage('challenge', true)}
+                  onPlansChanged={() => setTrainingDataRevision((value) => value + 1)}
+                />
+              )}
+            </Suspense>
           </>
         ) : null}
       </main>
@@ -637,26 +694,40 @@ export function App() {
         </div>
       )}
 
-      {route.page === 'settings' && localUser && (
-        <AccountSettingsModal
-          user={localUser}
-          hasProfile={hasProfile}
-          theme={theme}
-          onSetTheme={setTheme}
-          onProfileReady={handleProfileReady}
-          onChallengeSignup={() => openSubpage('challenge', true)}
-          onOpenChallenge={() => openSubpage('challenge')}
-          onPlansChanged={() => setTrainingDataRevision((value) => value + 1)}
-          onClose={goBack}
-          onUserUpdated={setLocalUser}
-          onLockNow={() => setLocked(true)}
-          onDataRestored={() => window.location.reload()}
-        />
-      )}
+      <Suspense fallback={null}>
+        {route.page === 'settings' && localUser && (
+          <AccountSettingsModal
+            user={localUser}
+            hasProfile={hasProfile}
+            theme={theme}
+            onSetTheme={setTheme}
+            onProfileReady={handleProfileReady}
+            onChallengeSignup={() => openSubpage('challenge', true)}
+            onOpenChallenge={() => openSubpage('challenge')}
+            onPlansChanged={() => setTrainingDataRevision((value) => value + 1)}
+            onClose={goBack}
+            onUserUpdated={setLocalUser}
+            onLockNow={() => setLocked(true)}
+            onDataRestored={() => window.location.reload()}
+          />
+        )}
 
-      {profileSheetOpen && localUser && (
-        <ProfileCreationSheet user={localUser} onClose={goBack} onProfileReady={handleProfileReady}
-          onChallengeSignup={() => openSubpage('challenge', true)} />
+        {profileSheetOpen && localUser && (
+          <ProfileCreationSheet user={localUser} onClose={goBack} onProfileReady={handleProfileReady}
+            onChallengeSignup={() => openSubpage('challenge', true)} />
+        )}
+      </Suspense>
+
+      {/* Pop top Dynamic Island ONLY when user leaves the Training tab while resting */}
+      {isActiveWorkspace && restTimer.isResting && contentPage !== 'today' && (
+        <WorkoutRestDock
+          seconds={restTimer.restSeconds}
+          total={restTimer.restTotal}
+          contextLabel={restTimer.contextLabel}
+          onAdjust={restTimer.adjust}
+          onSkip={restTimer.skip}
+          onReturnToWorkout={() => navigateMember('today')}
+        />
       )}
 
       <ToastHost />

@@ -1,6 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Fingerprint, Lock } from 'lucide-react';
 import {
+  clearFailedPinAttempts,
+  getLockoutState,
+  hashPin,
+  isLegacyPinHash,
+  recordFailedPinAttempt,
+  saveAppLockConfig,
   type AppLockConfig,
   verifyBiometricCredential,
   verifyPin,
@@ -15,6 +21,18 @@ export function AppLockScreen({ config, onUnlocked }: Props) {
   const [pin, setPin] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [verifyingBio, setVerifyingBio] = useState(false);
+  const [verifyingPin, setVerifyingPin] = useState(false);
+  const [cooldownSec, setCooldownSec] = useState<number>(() => getLockoutState().remainingSec);
+
+  useEffect(() => {
+    if (cooldownSec <= 0) return;
+    const timer = window.setInterval(() => {
+      const remaining = getLockoutState().remainingSec;
+      setCooldownSec(remaining);
+      if (remaining <= 0) setError(null);
+    }, 500);
+    return () => window.clearInterval(timer);
+  }, [cooldownSec]);
 
   async function tryBiometric() {
     if (!config.webauthnCredId) return;
@@ -22,9 +40,12 @@ export function AppLockScreen({ config, onUnlocked }: Props) {
     setError(null);
     try {
       const ok = await verifyBiometricCredential(config.webauthnCredId);
-      if (ok) onUnlocked();
+      if (ok) {
+        clearFailedPinAttempts();
+        onUnlocked();
+      }
     } catch {
-      setError('生物识别未通过，请重试或输入 4 位解锁码');
+      setError('生物识别未通过，请重试或输入解锁码');
     } finally {
       setVerifyingBio(false);
     }
@@ -32,22 +53,48 @@ export function AppLockScreen({ config, onUnlocked }: Props) {
 
   useEffect(() => {
     if (config.webauthnCredId) {
-      tryBiometric();
+      void tryBiometric();
     }
   }, []);
 
   async function handlePinSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!config.pinHash) return;
+    if (!config.pinHash || verifyingPin) return;
+    const currentLockout = getLockoutState();
+    if (currentLockout.remainingSec > 0) {
+      setCooldownSec(currentLockout.remainingSec);
+      return;
+    }
+
     setError(null);
-    const ok = await verifyPin(pin.trim(), config.pinHash);
-    if (ok) {
-      onUnlocked();
-    } else {
-      setError('解锁码不正确，请重试');
-      setPin('');
+    setVerifyingPin(true);
+    try {
+      const trimmed = pin.trim();
+      const ok = await verifyPin(trimmed, config.pinHash);
+      if (ok) {
+        clearFailedPinAttempts();
+        // Transparently upgrade legacy unsalted hash to salted PBKDF2
+        if (isLegacyPinHash(config.pinHash)) {
+          const upgraded = await hashPin(trimmed);
+          saveAppLockConfig({ ...config, pinHash: upgraded });
+        }
+        onUnlocked();
+      } else {
+        const next = recordFailedPinAttempt();
+        setPin('');
+        if (next.remainingSec > 0) {
+          setCooldownSec(next.remainingSec);
+          setError(`连续输错多次，请 ${next.remainingSec} 秒后再试`);
+        } else {
+          setError(`解锁码不正确（还可尝试 ${Math.max(1, 5 - next.failedAttempts)} 次）`);
+        }
+      }
+    } finally {
+      setVerifyingPin(false);
     }
   }
+
+  const isLockedOut = cooldownSec > 0;
 
   return (
     <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-canvas px-6 text-fg">
@@ -81,18 +128,25 @@ export function AppLockScreen({ config, onUnlocked }: Props) {
             type="password"
             inputMode="numeric"
             maxLength={6}
+            disabled={isLockedOut || verifyingPin}
             value={pin}
-            onChange={(e) => setPin(e.target.value)}
-            placeholder="输入 4 位备用解锁码"
-            className="h-11 w-full rounded-2xl border border-contrast/10 bg-contrast/[0.04] px-4 text-center text-base font-extrabold tracking-[0.35em] text-fg outline-none focus:border-accent"
+            onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))}
+            placeholder="输入 4–6 位解锁码"
+            className="h-11 w-full rounded-2xl border border-contrast/10 bg-contrast/[0.04] px-4 text-center text-base font-extrabold tracking-[0.35em] text-fg outline-none focus:border-accent disabled:opacity-50"
           />
-          {error && <div className="text-xs font-medium text-danger">{error}</div>}
+          {isLockedOut ? (
+            <div className="text-xs font-medium text-warning tabular-nums">
+              连续输错多次，请 {cooldownSec} 秒后再试
+            </div>
+          ) : (
+            error && <div className="text-xs font-medium text-danger">{error}</div>
+          )}
           <button
             type="submit"
-            disabled={pin.length < 4}
+            disabled={pin.length < 4 || isLockedOut || verifyingPin}
             className="w-full rounded-full border border-contrast/15 py-2.5 text-xs font-bold text-fg transition hover:bg-contrast/10 disabled:opacity-40"
           >
-            使用解锁码进入
+            {verifyingPin ? '正在验证...' : '使用解锁码进入'}
           </button>
         </form>
       </div>

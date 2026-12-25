@@ -1,8 +1,13 @@
 #!/usr/bin/env node
 /**
- * Exports data/training-kb/ into static browser-ready assets:
- * - apps/web/public/knowledge-index.json (videos, 232 cards, 494 claims, stats)
- * - apps/web/public/books/*.md + apps/web/public/books/index.json (8 handbooks)
+ * Syncs data/training-kb/ (or APEXCOACH_KB_DIR) into static browser-ready assets:
+ * - apps/web/public/knowledge-index.json (videos, cards, claims, stats)
+ * - apps/web/public/books/*.md + apps/web/public/books/index.json (handbooks)
+ *
+ * Safe for asynchronous KB updates:
+ * - Auto-discovers all subdirectories under sources/
+ * - Cleans stale .md files removed/renamed in canonical/books/
+ * - Preserves existing static assets if data/training-kb/ is absent
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -10,9 +15,17 @@ import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '..');
-const packDir = path.join(repoRoot, 'data', 'training-kb');
+const packDir = process.env.APEXCOACH_KB_DIR
+  ? path.resolve(process.env.APEXCOACH_KB_DIR)
+  : path.join(repoRoot, 'data', 'training-kb');
 const outPublic = path.join(repoRoot, 'apps', 'web', 'public');
 const outBooksDir = path.join(outPublic, 'books');
+const outIndexPath = path.join(outPublic, 'knowledge-index.json');
+
+const KNOWN_CREATORS = {
+  douyin_tanchengyi: '谭成义',
+  bilibili_tanchengyi: '谭成义',
+};
 
 function readJsonl(filePath) {
   if (!fs.existsSync(filePath)) return [];
@@ -26,17 +39,54 @@ function readJsonl(filePath) {
   return rows;
 }
 
-const sources = [
-  { id: 'douyin_tanchengyi', dir: 'sources/douyin_tanchengyi', creator: '谭成义' },
-  { id: 'bilibili_tanchengyi', dir: 'sources/bilibili_tanchengyi', creator: '谭成义' },
-];
+const sourcesRoot = path.join(packDir, 'sources');
+const canonicalRoot = path.join(packDir, 'canonical');
+const kbAvailable = fs.existsSync(sourcesRoot) || fs.existsSync(canonicalRoot);
+
+if (!kbAvailable) {
+  if (fs.existsSync(outIndexPath)) {
+    console.warn(
+      `[export-static-knowledge] KB directory not found at "${packDir}". Keeping existing static knowledge assets in apps/web/public/.`,
+    );
+    process.exit(0);
+  }
+  console.warn(
+    `[export-static-knowledge] WARNING: KB directory not found at "${packDir}" and no existing knowledge-index.json was found. Writing empty placeholder. Clone training-kb into data/training-kb (or set APEXCOACH_KB_DIR) and run "pnpm kb:sync".`,
+  );
+  fs.mkdirSync(outBooksDir, { recursive: true });
+  fs.writeFileSync(path.join(outBooksDir, 'index.json'), JSON.stringify({ books: [] }, null, 2), 'utf-8');
+  fs.writeFileSync(
+    outIndexPath,
+    JSON.stringify({
+      stats: { sources: 0, videos: 0, cards: 0, claims: 0, books: 0 },
+      videos: {},
+      cards: [],
+      claims: [],
+    }),
+    'utf-8',
+  );
+  process.exit(0);
+}
+
+// Auto-discover all source directories under sources/
+const sources = fs.existsSync(sourcesRoot)
+  ? fs
+      .readdirSync(sourcesRoot, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() && !entry.name.startsWith('.'))
+      .map((entry) => ({
+        id: entry.name,
+        dir: path.join(sourcesRoot, entry.name),
+        creator: KNOWN_CREATORS[entry.name] || entry.name,
+      }))
+      .sort((a, b) => a.id.localeCompare(b.id))
+  : [];
 
 const videos = {};
 const cardsMap = new Map();
 const claimsMap = new Map();
 
 for (const src of sources) {
-  const manifestRows = readJsonl(path.join(packDir, src.dir, 'manifest.jsonl'));
+  const manifestRows = readJsonl(path.join(src.dir, 'manifest.jsonl'));
   for (const v of manifestRows) {
     if (!v.video_id) continue;
     videos[String(v.video_id)] = {
@@ -51,7 +101,7 @@ for (const src of sources) {
     };
   }
 
-  const ccRows = readJsonl(path.join(packDir, src.dir, '04_cards_and_claims.jsonl'));
+  const ccRows = readJsonl(path.join(src.dir, '04_cards_and_claims.jsonl'));
   for (const row of ccRows) {
     if (row.record_kind === 'card' && row.card_id) {
       cardsMap.set(row.card_id, {
@@ -83,9 +133,9 @@ for (const src of sources) {
 }
 
 // Overlay canonical/entities/*.jsonl (authoritative merged cards)
-const entitiesDir = path.join(packDir, 'canonical', 'entities');
+const entitiesDir = path.join(canonicalRoot, 'entities');
 if (fs.existsSync(entitiesDir)) {
-  for (const fname of fs.readdirSync(entitiesDir).filter((f) => f.endsWith('.jsonl'))) {
+  for (const fname of fs.readdirSync(entitiesDir).filter((f) => f.endsWith('.jsonl')).sort()) {
     const rows = readJsonl(path.join(entitiesDir, fname));
     for (const row of rows) {
       if (!row.card_id) continue;
@@ -108,13 +158,16 @@ if (fs.existsSync(entitiesDir)) {
 const cards = Array.from(cardsMap.values());
 const claims = Array.from(claimsMap.values());
 
-// Copy 8 handbooks to apps/web/public/books/
+// Sync handbooks to apps/web/public/books/ and clean removed/renamed files
 fs.mkdirSync(outBooksDir, { recursive: true });
-const booksSrcDir = path.join(packDir, 'canonical', 'books');
+const booksSrcDir = path.join(canonicalRoot, 'books');
 const booksList = [];
+const currentBookFiles = new Set();
+
 if (fs.existsSync(booksSrcDir)) {
   const files = fs.readdirSync(booksSrcDir).filter((f) => f.endsWith('.md')).sort();
   for (const f of files) {
+    currentBookFiles.add(f);
     const srcPath = path.join(booksSrcDir, f);
     const stat = fs.statSync(srcPath);
     const id = f.replace(/\.md$/, '');
@@ -125,6 +178,12 @@ if (fs.existsSync(booksSrcDir)) {
       file: `/books/${encodeURIComponent(f)}`,
       size_kb: Math.round((stat.size / 1024) * 10) / 10,
     });
+  }
+}
+
+for (const existing of fs.readdirSync(outBooksDir)) {
+  if (existing.endsWith('.md') && !currentBookFiles.has(existing)) {
+    fs.rmSync(path.join(outBooksDir, existing));
   }
 }
 
@@ -147,9 +206,8 @@ const bundle = {
   claims,
 };
 
-const outIndexPath = path.join(outPublic, 'knowledge-index.json');
 fs.writeFileSync(outIndexPath, JSON.stringify(bundle), 'utf-8');
 const sizeKb = Math.round(fs.statSync(outIndexPath).size / 1024);
 console.log(
-  `[export-static-knowledge] Exported ${bundle.stats.videos} videos, ${bundle.stats.cards} cards, ${bundle.stats.claims} claims (${sizeKb} KB) + ${booksList.length} books.`,
+  `[export-static-knowledge] Synced ${bundle.stats.sources} sources, ${bundle.stats.videos} videos, ${bundle.stats.cards} cards, ${bundle.stats.claims} claims (${sizeKb} KB) + ${booksList.length} books.`,
 );

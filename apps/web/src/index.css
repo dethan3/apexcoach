@@ -23,43 +23,43 @@
   :root {
     color-scheme: dark;
     --app-canvas: #000000;
-    --app-surface: #1c1c1e;
-    --app-raised: #2c2c2e;
-    --app-inset: #111114;
+    --app-surface: #141416;
+    --app-raised: #1f1f23;
+    --app-inset: #101012;
     --app-scrim: rgb(0 0 0 / 72%);
     --app-contrast: #ffffff;
     --app-fg: #ffffff;
-    --app-secondary: #ededf0;
-    --app-subtle: #d1d1d6;
-    --app-muted: #b1b1ba;
-    --app-faint: #a1a1aa;
+    --app-secondary: #e5e5ea;
+    --app-subtle: #c7c7cc;
+    --app-muted: #8e8e93;
+    --app-faint: #636366;
     --app-accent: #ccff00;
-    --app-success: #34d399;
+    --app-success: #30d158;
     --app-warning: #ff9f0a;
-    --app-danger: #ff627e;
-    --app-card-background: linear-gradient(180deg, rgb(26 26 30 / 86%), rgb(17 17 20 / 92%));
-    --app-card-shadow: inset 0 1px 0 rgb(255 255 255 / 8%), 0 8px 24px rgb(0 0 0 / 26%);
+    --app-danger: #ff453a;
+    --app-card-background: #141416;
+    --app-card-shadow: none;
   }
 
   :root[data-theme="light"] {
     color-scheme: light;
     --app-canvas: #f2f2f7;
     --app-surface: #ffffff;
-    --app-raised: #e9e9ef;
-    --app-inset: #eeeef4;
+    --app-raised: #f0f0f5;
+    --app-inset: #e8e8ee;
     --app-scrim: rgb(28 28 40 / 32%);
     --app-contrast: #191920;
     --app-fg: #111116;
-    --app-secondary: #26262d;
-    --app-subtle: #383841;
-    --app-muted: #535360;
-    --app-faint: #60606e;
+    --app-secondary: #2c2c2e;
+    --app-subtle: #48484a;
+    --app-muted: #6e6e73;
+    --app-faint: #8e8e93;
     --app-accent: #365f08;
-    --app-success: #106346;
-    --app-warning: #8d4e06;
-    --app-danger: #a31136;
-    --app-card-background: rgb(255 255 255 / 91%);
-    --app-card-shadow: inset 0 1px 0 rgb(255 255 255 / 95%), 0 4px 18px rgb(0 0 0 / 5%);
+    --app-success: #1b8a4b;
+    --app-warning: #b25e00;
+    --app-danger: #d70015;
+    --app-card-background: #ffffff;
+    --app-card-shadow: 0 1px 2px rgb(0 0 0 / 4%);
   }
 
   body {
@@ -94,52 +94,96 @@
   padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
 }
 
-.workout-rest-island {
-  --rest-controls-bottom: calc(max(0.75rem, env(safe-area-inset-bottom, 0px)) + 3.75rem);
-  bottom: var(--rest-controls-bottom);
+/* Global Top Floating Morphing Dynamic Island (smooth 60/120fps, no backdrop-filter jank) */
+.rest-island-container {
+  top: calc(env(safe-area-inset-top, 0px) + 6px);
 }
 
-.workout-rest-status-fill {
-  display: none;
-}
-
-.workout-rest-actions:not([hidden]) {
-  display: flex;
-}
-
-@media (width < 48rem) {
-  .workout-rest-island[data-installed="true"] {
-    top: env(safe-area-inset-top, 0px);
-    bottom: auto;
-  }
-
-  .workout-rest-island[data-installed="true"] .workout-rest-status-fill {
-    display: block;
-    position: fixed;
-    inset: 0 0 auto;
-    height: env(safe-area-inset-top, 0px);
-    background: black;
-  }
-
-  .workout-rest-island[data-installed="true"] .workout-rest-toggle {
-    border-radius: 0 0 1.125rem 1.125rem;
-    box-shadow: 0 4px 12px rgb(0 0 0 / 32%);
-  }
-
-  .workout-rest-island[data-installed="true"] .workout-rest-actions {
-    position: fixed;
-    bottom: var(--rest-controls-bottom);
-    left: 50%;
-    translate: -50% 0;
-    width: max-content;
-    max-width: calc(100% - 1.5rem);
-  }
+.rest-island-container[data-island-wrap="true"] {
+  top: 11px;
 }
 
 @media (width >= 48rem) {
-  .workout-rest-island {
-    --rest-controls-bottom: 1.25rem;
+  .rest-island-container {
+    top: 10px;
   }
+}
+
+@keyframes restIslandEnter {
+  from {
+    opacity: 0;
+    transform: translateY(-10px) scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.rest-island-shell {
+  width: min(100%, 204px);
+  transform-origin: top center;
+  border-radius: 22px;
+  background: #0a0a0c;
+  box-shadow:
+    0 10px 28px rgba(0, 0, 0, 0.34),
+    0 0 0 1px rgba(255, 255, 255, 0.1);
+  contain: layout style;
+  will-change: transform, width;
+  animation: restIslandEnter 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  transition:
+    width 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-radius 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.rest-island-shell[data-island-wrap="true"] {
+  width: min(100%, 236px);
+  border-radius: 19px;
+  background: #000000;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.28);
+}
+
+.rest-island-shell[data-expanded="true"] {
+  width: min(100%, 336px);
+  border-radius: 26px;
+  box-shadow:
+    0 18px 44px rgba(0, 0, 0, 0.52),
+    0 0 0 1px rgba(255, 255, 255, 0.12);
+}
+
+.rest-island-shell[data-urgent="true"] {
+  box-shadow:
+    0 10px 30px rgba(255, 159, 10, 0.24),
+    0 0 0 1px rgba(255, 159, 10, 0.45);
+}
+
+.rest-island-body {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 180ms ease;
+}
+
+.rest-island-body[data-expanded="true"] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+/* Smooth fused rest bar expanding cleanly at the bottom of the active Exercise Card */
+.rest-inline-drawer {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 180ms ease;
+}
+
+.rest-inline-drawer[data-open="true"] {
+  grid-template-rows: 1fr;
+  opacity: 1;
 }
 
 /* Native iOS spring-like page & sheet motion */
@@ -234,8 +278,14 @@ html:has(.bottom-sheet[open], .modal-overlay) {
   .intro-slide,
   .intro-illustration::before,
   .intro-illustration > :last-child,
-  .bottom-sheet[open] {
+  .bottom-sheet[open],
+  .rest-island-shell {
     animation: none;
+  }
+
+  .rest-island-shell,
+  .rest-island-body {
+    transition: none;
   }
 }
 
@@ -313,14 +363,12 @@ html:has(.bottom-sheet[open], .modal-overlay) {
 .subtle-scroll::-webkit-scrollbar-thumb:hover {
   background: color-mix(in srgb, var(--app-contrast) 36%, transparent);
 }
-/* Raised cards and opaque modal contents share the same foreground tokens. */
+/* Clean flat iOS-native surface elevation (zero fake gradients or heavy borders) */
 .apple-card {
   background: var(--app-card-background);
-  backdrop-filter: blur(20px) saturate(150%);
-  -webkit-backdrop-filter: blur(20px) saturate(150%);
-  border: 1px solid color-mix(in srgb, var(--app-contrast) 9%, transparent);
+  border: 1px solid color-mix(in srgb, var(--app-contrast) 6%, transparent);
   box-shadow: var(--app-card-shadow);
-  border-radius: 24px;
+  border-radius: 20px;
 }
 
 .modal-panel {
@@ -331,21 +379,15 @@ html:has(.bottom-sheet[open], .modal-overlay) {
 .volt-btn {
   background-color: #ccff00;
   color: #000000;
-  font-weight: 800;
+  font-weight: 700;
   letter-spacing: -0.01em;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.45),
-    0 6px 18px rgba(204, 255, 0, 0.18);
-  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), background-color 180ms ease, box-shadow 180ms ease;
+  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1), background-color 160ms ease;
 }
 .volt-btn:hover {
-  background-color: #d9ff3b;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.55),
-    0 8px 22px rgba(204, 255, 0, 0.26);
+  background-color: #d8ff33;
 }
 .volt-btn:active {
-  transform: scale(0.965);
+  transform: scale(0.97);
 }
 
 .markdown-body h1 { @apply text-2xl font-black tracking-tight text-fg mt-2 mb-3; }

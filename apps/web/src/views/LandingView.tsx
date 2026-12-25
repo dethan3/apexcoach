@@ -4,7 +4,7 @@ import { ArrowLeft, ArrowRight, Calendar, Dumbbell, TrendingUp } from 'lucide-re
 const SLIDES = [
   {
     title: '你的健身训练助手',
-    description: '安排每周课表，记录每组重量和次数，回看自己的训练进步。',
+    description: '安排每周训练计划，记录每组重量和次数，回看自己的训练进步。',
     Illustration: WelcomeIllustration,
   },
   {
@@ -40,7 +40,7 @@ function ScheduleIllustration() {
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 text-sm font-bold">
           <Calendar className="size-4 text-accent" />
-          一周课表
+          一周计划
         </div>
         <span className="text-xs font-semibold text-muted">每周 3 练</span>
       </div>
@@ -188,13 +188,13 @@ export function LandingView({ onFinish }: { onFinish: () => void }) {
               aria-hidden="true"
               className={first
                 ? 'relative isolate'
-                : 'intro-illustration relative isolate flex h-48 flex-col justify-between gap-3 overflow-hidden rounded-[24px] border border-contrast/10 bg-contrast/[0.06] p-4 sm:h-52 sm:p-5'}
+                : 'intro-illustration relative isolate flex h-48 flex-col justify-between gap-3 overflow-hidden rounded-[20px] bg-surface p-4 sm:h-52 sm:p-5'}
             >
               <Illustration />
             </div>
             <div className={`space-y-2 ${first ? 'text-center' : ''}`}>
-              <h1 className="text-3xl font-black tracking-tight sm:text-4xl">{title}</h1>
-              <p className="text-sm leading-relaxed text-subtle sm:text-base">{description}</p>
+              <h1 className="text-[28px] font-bold tracking-tight sm:text-4xl">{title}</h1>
+              <p className="text-[14px] leading-relaxed text-muted sm:text-base">{description}</p>
             </div>
           </div>
         </section>
