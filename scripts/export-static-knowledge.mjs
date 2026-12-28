@@ -9,6 +9,7 @@
  * - Cleans stale .md files removed/renamed in canonical/books/
  * - Preserves existing static assets if data/training-kb/ is absent
  */
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -18,6 +19,7 @@ const repoRoot = path.resolve(__dirname, '..');
 const packDir = process.env.APEXCOACH_KB_DIR
   ? path.resolve(process.env.APEXCOACH_KB_DIR)
   : path.join(repoRoot, 'data', 'training-kb');
+const kbRepoUrl = process.env.APEXCOACH_KB_REPO?.trim() || 'https://github.com/dethan3/training-kb.git';
 const outPublic = path.join(repoRoot, 'apps', 'web', 'public');
 const outBooksDir = path.join(outPublic, 'books');
 const outIndexPath = path.join(outPublic, 'knowledge-index.json');
@@ -41,7 +43,21 @@ function readJsonl(filePath) {
 
 const sourcesRoot = path.join(packDir, 'sources');
 const canonicalRoot = path.join(packDir, 'canonical');
-const kbAvailable = fs.existsSync(sourcesRoot) || fs.existsSync(canonicalRoot);
+let kbAvailable = fs.existsSync(sourcesRoot) || fs.existsSync(canonicalRoot);
+
+// On fresh CI clones (e.g. Cloudflare Pages/Workers), auto-clone training-kb if missing
+if (!kbAvailable && !process.env.APEXCOACH_KB_DIR && kbRepoUrl) {
+  try {
+    console.log(`[export-static-knowledge] KB missing locally, shallow-cloning ${kbRepoUrl} ...`);
+    fs.mkdirSync(path.dirname(packDir), { recursive: true });
+    execFileSync('git', ['clone', '--depth', '1', kbRepoUrl, packDir], { stdio: 'inherit' });
+    kbAvailable = fs.existsSync(sourcesRoot) || fs.existsSync(canonicalRoot);
+  } catch (err) {
+    console.warn(
+      `[export-static-knowledge] Auto-clone failed: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
+}
 
 if (!kbAvailable) {
   if (fs.existsSync(outIndexPath)) {
@@ -81,6 +97,12 @@ const sources = fs.existsSync(sourcesRoot)
       .sort((a, b) => a.id.localeCompare(b.id))
   : [];
 
+// Load optional Douyin -> Bilibili exact BV video mapping (same video, exact timestamps)
+const biliMapPath = path.join(packDir, 'config', 'bili_video_map.json');
+const biliVideoMap = fs.existsSync(biliMapPath)
+  ? JSON.parse(fs.readFileSync(biliMapPath, 'utf-8'))
+  : {};
+
 const videos = {};
 const cardsMap = new Map();
 const claimsMap = new Map();
@@ -89,16 +111,31 @@ for (const src of sources) {
   const manifestRows = readJsonl(path.join(src.dir, 'manifest.jsonl'));
   for (const v of manifestRows) {
     if (!v.video_id) continue;
-    videos[String(v.video_id)] = {
-      video_id: String(v.video_id),
-      source_id: v.source_id || src.id,
-      creator_name: v.creator || src.creator,
-      platform: v.platform || (String(v.url || '').includes('bilibili.com') ? 'bilibili' : 'douyin'),
-      title: v.title || '',
-      url: v.url || '',
-      publish_date: v.publish_date || '',
-      duration_str: v.duration_str || '',
-    };
+    const rawId = String(v.video_id);
+    const mapped = biliVideoMap[rawId];
+    if (mapped && mapped.bvid && mapped.url) {
+      videos[rawId] = {
+        video_id: mapped.bvid,
+        source_id: 'bilibili_tanchengyi',
+        creator_name: v.creator || src.creator,
+        platform: 'bilibili',
+        title: mapped.title || v.title || '',
+        url: mapped.url,
+        publish_date: mapped.publish_date || v.publish_date || '',
+        duration_str: mapped.duration_str || v.duration_str || '',
+      };
+    } else {
+      videos[rawId] = {
+        video_id: rawId,
+        source_id: v.source_id || src.id,
+        creator_name: v.creator || src.creator,
+        platform: v.platform || (String(v.url || '').includes('bilibili.com') ? 'bilibili' : 'douyin'),
+        title: v.title || '',
+        url: v.url || '',
+        publish_date: v.publish_date || '',
+        duration_str: v.duration_str || '',
+      };
+    }
   }
 
   const ccRows = readJsonl(path.join(src.dir, '04_cards_and_claims.jsonl'));

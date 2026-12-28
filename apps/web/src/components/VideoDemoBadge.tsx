@@ -2,21 +2,12 @@ import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowUpRight, Play, X } from 'lucide-react';
 import type { VideoDemoLink } from '@apexcoach/shared';
-import { lookupCardVideoDemo } from '../local/knowledge';
+import { isBilibiliDemo, lookupCardVideoDemo } from '../local/knowledge';
 
 interface Props {
   demo?: VideoDemoLink | null;
   cardId?: string;
   compact?: boolean;
-}
-
-function platformLabel(platform: string, url?: string): string {
-  if (url && url.toLowerCase().includes('bilibili.com')) return 'B站演示';
-  const p = platform.toLowerCase();
-  if (p === 'douyin') return '抖音演示';
-  if (p === 'bilibili') return 'B站演示';
-  if (p === 'youtube') return 'YouTube';
-  return '视频演示';
 }
 
 function parseTimestampToSeconds(ts?: string): number {
@@ -29,9 +20,7 @@ function parseTimestampToSeconds(ts?: string): number {
 }
 
 function buildBilibiliEmbedUrl(demo: VideoDemoLink): string | null {
-  const isBili =
-    demo.platform.toLowerCase() === 'bilibili' || demo.url.toLowerCase().includes('bilibili.com');
-  if (!isBili) return null;
+  if (!isBilibiliDemo(demo)) return null;
   const match = (demo.url || demo.video_id).match(/BV[0-9A-Za-z]+/);
   if (!match) return null;
   const bvid = match[0];
@@ -50,23 +39,33 @@ export function VideoDemoBadge({ demo: planDemo, cardId, compact = false }: Prop
   const [playerHost, setPlayerHost] = useState<Element | null>(null);
   const [lookup, setLookup] = useState<{ cardId: string; demo?: VideoDemoLink }>();
 
-  useEffect(() => {
-    if (planDemo || !cardId) return;
-    let active = true;
-    void lookupCardVideoDemo(cardId).then((demo) => {
-      if (active) setLookup({ cardId, demo });
-    }).catch(() => {});
-    return () => { active = false; };
-  }, [cardId, planDemo]);
+  // Only render real Bilibili BV links (filter out legacy Douyin links from stored plans)
+  const validPlanDemo = isBilibiliDemo(planDemo) ? planDemo! : undefined;
 
-  const demo = planDemo ?? (lookup?.cardId === cardId ? lookup?.demo : undefined);
-  if (!demo || !demo.url) return null;
+  useEffect(() => {
+    if (validPlanDemo || !cardId) return;
+    let active = true;
+    void lookupCardVideoDemo(cardId)
+      .then((demo) => {
+        if (active) setLookup({ cardId, demo });
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [cardId, validPlanDemo]);
+
+  const demo = validPlanDemo ?? (lookup?.cardId === cardId ? lookup?.demo : undefined);
+  if (!demo || !demo.url || !isBilibiliDemo(demo)) return null;
 
   const biliEmbedUrl = buildBilibiliEmbedUrl(demo);
 
   function handleClick(e: React.MouseEvent<HTMLAnchorElement>) {
-    // On desktop (>= 768px), open Bilibili videos in an inline modal player
-    if (biliEmbedUrl && typeof window !== 'undefined' && window.matchMedia('(min-width: 768px)').matches) {
+    if (
+      biliEmbedUrl &&
+      typeof window !== 'undefined' &&
+      window.matchMedia('(min-width: 768px)').matches
+    ) {
       e.preventDefault();
       setPlayerHost(e.currentTarget.closest('dialog[open]') ?? document.body);
     }
@@ -83,9 +82,7 @@ export function VideoDemoBadge({ demo: planDemo, cardId, compact = false }: Prop
         className="group inline-flex items-center gap-1.5 rounded-full bg-contrast/[0.08] px-3 py-1.5 text-xs font-bold text-fg transition hover:bg-[#CCFF00] hover:text-black active:scale-95"
       >
         <Play className="h-3 w-3 fill-current" />
-        <span className="tabular-nums">
-          {platformLabel(demo.platform, demo.url)} {demo.start_ts}
-        </span>
+        <span className="tabular-nums">B站演示 {demo.start_ts}</span>
         {!compact && (
           <span className="hidden text-muted group-hover:text-black/70 lg:inline">
             · {biliEmbedUrl ? '站内播放' : demo.timestamp_hint}

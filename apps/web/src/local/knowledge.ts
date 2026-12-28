@@ -145,31 +145,34 @@ export async function getStaticBook(
   return { id: found.id, title: found.title, content };
 }
 
+export function isBilibiliDemo(demo?: { platform?: string; url?: string } | null): boolean {
+  if (!demo || !demo.url) return false;
+  return (
+    (demo.platform ?? '').toLowerCase() === 'bilibili' ||
+    demo.url.toLowerCase().includes('bilibili.com')
+  );
+}
+
 export function resolveCardVideoDemo(
   bundle: StaticKnowledgeBundle,
   card?: KnowledgeCardRecord | null,
 ): VideoDemoLink | undefined {
   if (!card || !Array.isArray(card.citations) || card.citations.length === 0) return undefined;
-  let fallback: VideoDemoLink | undefined;
   for (const cit of card.citations) {
     const v = bundle.videos[String(cit.video_id)];
-    if (!v || !v.url) continue;
-    const demo = buildVideoDemoLink({
+    if (!v || !v.url || !isBilibiliDemo(v)) continue;
+    return buildVideoDemoLink({
       video_id: v.video_id,
       video_title: v.title,
-      platform: v.platform,
+      platform: 'bilibili',
       creator_name: v.creator_name,
       url: v.url,
       publish_date: v.publish_date || '',
       start_ts: cit.start_ts || '00:00',
       end_ts: cit.end_ts || cit.start_ts || '00:00',
     });
-    if (v.platform.toLowerCase() === 'bilibili' || v.url.includes('bilibili.com')) {
-      return demo;
-    }
-    if (!fallback) fallback = demo;
   }
-  return fallback;
+  return undefined;
 }
 
 export async function lookupCardVideoDemo(cardId: string): Promise<VideoDemoLink | undefined> {
