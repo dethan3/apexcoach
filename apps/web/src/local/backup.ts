@@ -197,7 +197,9 @@ const validateRow: Record<StoreName, Check> = {
       last_login_at: nullable(timestamp), avatar_data_url: optional(nullable(avatar)),
     })(value.value)
   ) && (
-    typeof value.key !== 'string' || !value.key.startsWith('fat_loss_challenge_40:') || challenge(value.value)
+    typeof value.key !== 'string' ||
+    (!value.key.startsWith('fat_loss_challenge_30:') && !value.key.startsWith('fat_loss_challenge_40:')) ||
+    challenge(value.value)
   ),
 };
 

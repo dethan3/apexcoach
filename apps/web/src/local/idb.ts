@@ -274,6 +274,108 @@ export async function saveActiveTrainingPlan(plan: TrainingPlanRecord, requireCu
   });
 }
 
+export async function commitProfileAndPlans(input: {
+  profile?: Omit<UserProfileRecord, 'created_at' | 'updated_at'>;
+  trainingPlan: TrainingPlanRecord;
+  nutritionPlan?: NutritionPlanRecord | null;
+}): Promise<{
+  profile: UserProfileRecord | null;
+  training_plan: TrainingPlanRecord;
+  nutrition_plan: NutritionPlanRecord | null;
+}> {
+  const db = await openDb();
+  const now = new Date().toISOString();
+  const tp: TrainingPlanRecord = {
+    ...input.trainingPlan,
+    status: 'active',
+    updated_at: now,
+  };
+  const np: NutritionPlanRecord | null = input.nutritionPlan
+    ? {
+        ...input.nutritionPlan,
+        status: 'active',
+        updated_at: now,
+      }
+    : null;
+
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(
+      ['profiles', 'training_plans', 'nutrition_plans', 'meta'],
+      'readwrite',
+    );
+    const profiles = tx.objectStore('profiles');
+    const trainingStore = tx.objectStore('training_plans');
+    const nutritionStore = tx.objectStore('nutrition_plans');
+    const meta = tx.objectStore('meta');
+    let savedProfile: UserProfileRecord | null = null;
+    let reason: Error | null = null;
+
+    if (input.profile) {
+      const payload = input.profile;
+      const existingReq = profiles.get(payload.user_id);
+      existingReq.onsuccess = () => {
+        try {
+          const existing = existingReq.result as UserProfileRecord | undefined;
+          savedProfile = {
+            ...payload,
+            display_name: existing?.display_name ?? payload.display_name,
+            created_at: existing?.created_at ?? now,
+            updated_at: now,
+          };
+          profiles.put(savedProfile);
+          if (!existing && savedProfile.display_name) {
+            const accountReq = meta.get(LOCAL_USER_META_KEY);
+            accountReq.onsuccess = () => {
+              if (accountReq.result) {
+                meta.put({
+                  key: LOCAL_USER_META_KEY,
+                  value: { ...accountReq.result.value, display_name: savedProfile!.display_name },
+                });
+              }
+            };
+          }
+        } catch (err) {
+          reason = err instanceof Error ? err : new Error(String(err));
+          tx.abort();
+        }
+      };
+    }
+
+    try {
+      trainingStore.put(tp);
+    } catch (err) {
+      reason = err instanceof Error ? err : new Error(String(err));
+      tx.abort();
+    }
+
+    if (np) {
+      const allNutritionReq = nutritionStore.getAll();
+      allNutritionReq.onsuccess = () => {
+        try {
+          const rows = allNutritionReq.result as NutritionPlanRecord[];
+          for (const row of rows) {
+            if (row.user_id === np.user_id && row.plan_id !== np.plan_id && row.status === 'active') {
+              nutritionStore.put({ ...row, status: 'archived' as const });
+            }
+          }
+          nutritionStore.put(np);
+        } catch (err) {
+          reason = err instanceof Error ? err : new Error(String(err));
+          tx.abort();
+        }
+      };
+    }
+
+    tx.oncomplete = () =>
+      resolve({
+        profile: savedProfile,
+        training_plan: tp,
+        nutrition_plan: np,
+      });
+    tx.onabort = () => reject(reason ?? tx.error ?? new Error('保存档案与训练计划失败，请重试'));
+  });
+}
+
 export async function saveChallengeCardio(key: string, date: string, minutes: number): Promise<FatLossChallenge> {
   const db = await openDb();
   return new Promise((resolve, reject) => {

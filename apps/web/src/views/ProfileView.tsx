@@ -3,18 +3,20 @@ import {
   ArrowLeft,
   ArrowRight,
   Check,
-  CheckCircle2,
   Flame,
   HeartHandshake,
-  Loader2,
   Sparkles,
   TrendingUp,
   Zap,
 } from 'lucide-react';
 import type { NutritionPlanRecord, ProfileSex, TrainingPlanRecord, UserProfileRecord } from '@apexcoach/shared';
 import { api } from '../api';
+import {
+  ProfileGenerating,
+  ProfilePlanPreview,
+  ProfileSummary,
+} from '../components/profile/ProfileStageViews';
 import { showToast } from '../components/Toast';
-import { TrainingPlanManager } from '../components/TrainingPlanManager';
 
 interface Props {
   userId: string;
@@ -463,164 +465,36 @@ export function ProfileView({ userId, onProfileReady, onPanelChange, onChallenge
 
   // Generating progress view
   if (saving) {
-    return (
-      <div className="apple-card mx-auto max-w-xl space-y-6 p-7 sm:p-9">
-        <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#CCFF00]/15 text-accent">
-            <Loader2 className="h-5 w-5 animate-spin" />
-          </div>
-          <div>
-            <h2 className="text-lg font-black text-fg">私教正在为你定制方案</h2>
-            <p className="text-xs text-muted">正在按你的身体条件、器械和伤病做个性化适配</p>
-          </div>
-        </div>
-
-        <div className="space-y-3">
-          {GEN_STAGES.map((label, idx) => {
-            const done = idx < genStage;
-            const active = idx === genStage;
-            return (
-              <div
-                key={label}
-                className={`flex items-center gap-3 rounded-2xl border px-4 py-3 text-xs transition ${
-                  done
-                    ? 'border-accent/30 bg-[#CCFF00]/[0.06] text-fg'
-                    : active
-                      ? 'border-contrast/15 bg-contrast/[0.04] text-fg'
-                      : 'border-contrast/[0.06] text-faint'
-                }`}
-              >
-                {done ? (
-                  <CheckCircle2 className="h-4 w-4 shrink-0 text-accent" />
-                ) : active ? (
-                  <Loader2 className="h-4 w-4 shrink-0 animate-spin text-accent" />
-                ) : (
-                  <span className="h-2 w-2 shrink-0 rounded-full bg-contrast/20" />
-                )}
-                <span className="font-semibold">{label}</span>
-              </div>
-            );
-          })}
-        </div>
-      </div>
-    );
+    return <ProfileGenerating stages={GEN_STAGES} currentStage={genStage} />;
   }
 
   // Generated Plan Preview & Confirmation View
   if (previewResult) {
-    const tp = previewResult.training_plan;
-    const np = previewResult.nutrition_plan;
-    const summary = tp.payload.assessment_summary;
     return (
-      <div className={`mx-auto max-w-2xl space-y-5 ${embedded ? '' : 'apple-card p-6 sm:p-8'}`}>
-        <div>
-          <div className="inline-flex items-center gap-1.5 rounded-full bg-[#CCFF00]/15 px-3 py-1 text-[11px] font-bold text-accent">
-            <CheckCircle2 className="h-3.5 w-3.5" />
-            <span>方案预览 · 确认后启用</span>
-          </div>
-          <h2 className="mt-2.5 text-2xl font-black tracking-tight text-fg">
-            {tp.payload.split_type}
-          </h2>
-          <p className="mt-1 text-xs text-muted">{tp.payload.weekly_frequency}</p>
-        </div>
-
-        {summary?.recommended_split_reason && (
-          <div className="rounded-2xl border border-contrast/[0.08] bg-contrast/[0.03] p-4 text-xs leading-relaxed text-secondary">
-            <div className="mb-1 font-bold text-accent">排课与循环说明</div>
-            <p>{summary.recommended_split_reason}</p>
-            {summary.coach_note && (
-              <p className="mt-1.5 text-muted">{summary.coach_note}</p>
-            )}
-          </div>
-        )}
-
-        <div className="grid gap-3 text-xs sm:grid-cols-3">
-          <div className="rounded-2xl border border-contrast/[0.08] bg-contrast/[0.03] p-3.5">
-            <div className="text-[11px] text-muted">练前热身</div>
-            <div className="mt-1 font-bold text-fg">
-              {summary?.warmup_duration_min ?? '8–10 分钟'}
-            </div>
-          </div>
-          <div className="rounded-2xl border border-contrast/[0.08] bg-contrast/[0.03] p-3.5">
-            <div className="text-[11px] text-muted">单次预计时长</div>
-            <div className="mt-1 font-bold text-fg tabular-nums">
-              约 {summary?.session_duration_min ?? sessionDurationMin} 分钟
-            </div>
-          </div>
-          <div className="rounded-2xl border border-contrast/[0.08] bg-contrast/[0.03] p-3.5">
-            <div className="text-[11px] text-muted">训练日饮食目标</div>
-            <div className="mt-1 font-bold text-fg tabular-nums">
-              {np.payload.training_day.calories_kcal} kcal（碳 {np.payload.training_day.carbs_g}g /
-              蛋 {np.payload.training_day.protein_g}g）
-            </div>
-          </div>
-        </div>
-
-        {summary?.equipment_adaptations && summary.equipment_adaptations.length > 0 && (
-          <div className="space-y-1 rounded-2xl border border-accent/25 bg-[#CCFF00]/[0.06] p-4 text-xs text-secondary">
-            <div className="font-bold text-accent">已按你的可用器械自动平替：</div>
-            {summary.equipment_adaptations.map((ad, idx) => (
-              <div key={idx}>• {ad}</div>
-            ))}
-          </div>
-        )}
-
-        <div className="space-y-2">
-          <div className="text-xs font-bold text-subtle">
-            计划结构（共 {tp.payload.days.length} 个循环日 · 按顺序轮转，每周 {trainingWeekdays.length} 练）
-          </div>
-          <div className="grid gap-2 sm:grid-cols-2">
-            {tp.payload.days.map((d) => (
-              <div
-                key={d.day_index}
-                className="rounded-2xl border border-contrast/[0.08] bg-contrast/[0.02] p-3.5 text-xs"
-              >
-                <div className="font-bold text-fg">{d.day_label}</div>
-                <div className="mt-1 text-[11px] text-muted">
-                  {d.exercises.map((e) => e.name.split('（')[0]).join(' · ')}
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        <div className={`flex flex-wrap items-center justify-between gap-3 border-t border-contrast/[0.08] ${embedded ? sheetActions : 'pt-4'}`}>
-          <button
-            type="button"
-            onClick={() => setPreviewResult(null)}
-            className="inline-flex items-center gap-1.5 rounded-full border border-contrast/15 px-5 py-2.5 text-xs font-bold text-fg transition hover:bg-contrast/10"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            <span>返回微调档案</span>
-          </button>
-          <button
-            type="button"
-            disabled={committing}
-            onClick={handleConfirmCommit}
-            className="volt-btn inline-flex items-center gap-2 rounded-full px-7 py-3 text-sm font-black disabled:opacity-50"
-          >
-            {committing ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <Check className="h-4 w-4 stroke-[3]" />
-            )}
-            <span>{committing ? '正在保存并启用...' : '确认并启用这套方案'}</span>
-          </button>
-        </div>
-      </div>
+      <ProfilePlanPreview
+        trainingPlan={previewResult.training_plan}
+        nutritionPlan={previewResult.nutrition_plan}
+        trainingDaysCount={trainingWeekdays.length}
+        sessionDurationMin={sessionDurationMin}
+        embedded={embedded}
+        sheetActionsClass={sheetActions}
+        committing={committing}
+        onBack={() => setPreviewResult(null)}
+        onConfirm={() => void handleConfirmCommit()}
+      />
     );
   }
 
   // Read-Only Profile Detail Summary (when profile already exists and not editing)
   if (hasExistingProfile && !editingWizard) {
-    const goalLabel = GOAL_CARDS.find((g) => g.id === goal)?.label ?? goal;
+    const goalLabel = GOAL_CARDS.find((g) => g.id === goal)?.label ?? String(goal ?? '');
     const levelLabel =
       level === 'beginner' ? '新手入门' : level === 'intermediate' ? '有一定基础' : '中高阶训练者';
     const primarySceneLabel =
       SCENE_PRESETS.find((s) => s.id === effectivePrimaryScene)?.label ?? '未设置';
-    const allSceneLabels = scenes
+    const backupSceneLabels = scenes
       .map((id) => SCENE_PRESETS.find((s) => s.id === id)?.label)
-      .filter(Boolean);
+      .filter((label): label is string => Boolean(label) && label !== primarySceneLabel);
     const weekdayText = trainingWeekdays
       .map((d) => WEEKDAY_OPTIONS.find((w) => w.id === d)?.label)
       .filter(Boolean)
@@ -631,126 +505,39 @@ export function ProfileView({ userId, onProfileReady, onPanelChange, onChallenge
         : trainingWeekdays.length === 3
           ? splitPreference === 'upper_lower'
             ? '上下肢 2 日交替滚动'
-            : '经典推 / 拉 / 腿 3 日循环'
-          : '推 / 拉 / 腿 3 日顺延轮转';
+            : '推 / 拉 / 腿 3 日循环'
+          : '推 / 拉 / 腿 3 日轮转';
 
     return (
-      <div className="mx-auto max-w-2xl space-y-5">
-        {/* Clean Full-Bleed Native Header on Mobile, Card on Desktop */}
-        <section className="sm:apple-card sm:p-7">
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex min-w-0 items-center gap-3.5">
-              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#CCFF00] text-base font-black text-black">
-                {(displayName || '学').slice(0, 1).toUpperCase()}
-              </div>
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <h2 className="truncate text-lg font-black tracking-tight text-fg sm:text-xl">
-                    {displayName || '学员'}
-                  </h2>
-                  {hasActivePlan ? (
-                    <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#CCFF00]/15 px-2 py-0.5 text-[10px] font-bold text-accent">
-                      <CheckCircle2 className="h-3 w-3" />
-                      <span>执行中</span>
-                    </span>
-                  ) : (
-                    <span className="inline-flex shrink-0 items-center rounded-full bg-raised px-2 py-0.5 text-[10px] font-semibold text-muted">
-                      未启用计划
-                    </span>
-                  )}
-                </div>
-                <p className="mt-0.5 text-xs text-muted">
-                  {sex ? SEX_LABELS[sex] : '未设置'}
-                  {age ? ` · ${age} 岁` : ''}
-                  {heightCm ? ` · ${heightCm} cm` : ''}
-                  {weightKg ? ` · ${weightKg} kg` : ''}
-                </p>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                setStep(0);
-                setEditingWizard(true);
-              }}
-              className="hidden shrink-0 rounded-full border border-contrast/15 px-4 py-2 text-xs font-bold text-fg transition hover:bg-contrast/10 sm:inline-flex"
-            >
-              修改 / 重新定制
-            </button>
-          </div>
-
-          <div className="mt-5 grid grid-cols-3 gap-2.5 text-center text-xs">
-            <div className="rounded-2xl border border-contrast/[0.08] bg-contrast/[0.03] px-2.5 py-3">
-              <div className="text-[10px] text-faint">当前目标</div>
-              <div className="mt-1 truncate font-extrabold text-fg">{goalLabel}</div>
-            </div>
-            <div className="rounded-2xl border border-contrast/[0.08] bg-contrast/[0.03] px-2.5 py-3">
-              <div className="text-[10px] text-faint">训练基础</div>
-              <div className="mt-1 truncate font-extrabold text-fg">{levelLabel}</div>
-            </div>
-            <div className="rounded-2xl border border-contrast/[0.08] bg-contrast/[0.03] px-2.5 py-3">
-              <div className="text-[10px] text-faint">单次耗时</div>
-              <div className="mt-1 font-extrabold text-fg tabular-nums">
-                {sessionDurationMin} 分钟
-              </div>
-            </div>
-          </div>
-
-          {/* Native Grouped Detail List */}
-          <div className="mt-4 divide-y divide-contrast/[0.06] rounded-2xl border border-contrast/[0.08] bg-contrast/[0.03] px-4 text-xs">
-            <div className="flex items-center justify-between gap-3 py-3.5">
-              <span className="shrink-0 text-muted">训练场地</span>
-              <span className="text-right font-bold text-fg">
-                {primarySceneLabel}
-                {allSceneLabels.length > 1
-                  ? ` · 备选${allSceneLabels.filter((l) => l !== primarySceneLabel).join('、')}`
-                  : ''}
-              </span>
-            </div>
-            <div className="flex items-center justify-between gap-3 py-3.5">
-              <span className="shrink-0 text-muted">每周练休</span>
-              <span className="text-right font-bold text-fg">
-                每周 {trainingWeekdays.length} 练（{weekdayText}）
-              </span>
-            </div>
-            <div className="flex items-center justify-between gap-3 py-3.5">
-              <span className="shrink-0 text-muted">分化循环</span>
-              <span className="text-right font-bold text-accent">{splitLabel}</span>
-            </div>
-            <div className="flex items-center justify-between gap-3 py-3.5">
-              <span className="shrink-0 text-muted">重点强化</span>
-              <span className="text-right font-bold text-fg">
-                {focusAreas.length > 0 ? focusAreas.join('、') : '全身均衡'}
-              </span>
-            </div>
-            <div className="flex items-center justify-between gap-3 py-3.5">
-              <span className="shrink-0 text-muted">关节保护</span>
-              <span className="text-right font-bold text-fg">
-                {injuries.length > 0 ? (
-                  <span className="text-danger">{injuries.join('、')}</span>
-                ) : (
-                  '无特殊伤病'
-                )}
-              </span>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => {
-              setStep(0);
-              setEditingWizard(true);
-            }}
-            className="volt-btn mt-5 w-full rounded-full py-3.5 text-sm font-bold transition active:scale-[0.98] sm:hidden"
-          >
-            {hasActivePlan ? '修改档案 / 重新定制计划' : '添加训练计划'}
-          </button>
-        </section>
-        <TrainingPlanManager userId={userId} onChanged={() => {
+      <ProfileSummary
+        userId={userId}
+        displayName={displayName}
+        sex={sex}
+        sexLabel={sex ? SEX_LABELS[sex] : '未设置'}
+        age={age}
+        heightCm={heightCm}
+        weightKg={weightKg}
+        hasActivePlan={hasActivePlan}
+        goalLabel={goalLabel}
+        levelLabel={levelLabel}
+        sessionDurationMin={sessionDurationMin}
+        primarySceneLabel={primarySceneLabel}
+        backupSceneLabels={backupSceneLabels}
+        trainingDaysCount={trainingWeekdays.length}
+        weekdayText={weekdayText}
+        splitLabel={splitLabel}
+        focusAreas={focusAreas}
+        injuries={injuries}
+        embedded={embedded}
+        onEdit={() => {
+          setStep(0);
+          setEditingWizard(true);
+        }}
+        onPlansChanged={() => {
           setProfileRevision((revision) => revision + 1);
           onPlansChanged?.();
-        }} />
-      </div>
+        }}
+      />
     );
   }
 

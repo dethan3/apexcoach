@@ -1,12 +1,41 @@
-import { useEffect, useState, type FormEvent } from 'react';
-import { ArrowUpRight, ChevronRight, Dumbbell, Footprints, Moon } from 'lucide-react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import {
+  Calendar,
+  Check,
+  ChevronRight,
+  Dumbbell,
+  Flame,
+  Footprints,
+  Moon,
+  SlidersHorizontal,
+} from 'lucide-react';
 import { api } from '../api';
-import { BottomSheet } from '../components/BottomSheet';
+import { ChallengePromoPage } from '../components/challenge/ChallengePromoPage';
+import {
+  ChallengeExitSheet,
+  ChallengeScheduleSheet,
+  ChallengeStrengthSheet,
+  DURATION_PRESETS,
+  cleanPlanName,
+  openChallengeVideo,
+} from '../components/challenge/ChallengeSheets';
 import { showToast } from '../components/Toast';
 import {
-  CARDIO_ACTIVITIES, CHALLENGE_DAYS, CHALLENGE_TITLE, CHALLENGE_VIDEO, DEFAULT_CARDIO_SCHEDULE,
-  challengeDay, fatLossChallengeKey, getChallengeProgress, getFatLossChallenge, joinFatLossChallenge,
-  recordChallengeCardio, type CardioSchedule, type FatLossChallenge, type ScheduledCardio,
+  CARDIO_ACTIVITIES,
+  CHALLENGE_DAYS,
+  CHALLENGE_ROUNDS,
+  CHALLENGE_TITLE,
+  DEFAULT_CARDIO_SCHEDULE,
+  challengeDay,
+  fatLossChallengeKey,
+  getChallengeProgress,
+  getFatLossChallenge,
+  joinFatLossChallenge,
+  recordChallengeCardio,
+  setSummaryChallengeHidden,
+  type CardioSchedule,
+  type FatLossChallenge,
+  type ScheduledCardio,
 } from '../local/fatLossChallenge';
 import { exitFatLossChallenge } from '../local/idb';
 import { toLocalIsoDate } from '../local/progress';
@@ -18,65 +47,116 @@ interface Props {
   onProfileReady: () => void;
   onProgressChanged: () => void;
   onMorning: () => void;
+  onGoToToday?: () => void;
 }
 
-const fieldClass = 'mt-1.5 min-h-11 w-full rounded-xl border border-contrast/15 px-3 text-base text-fg outline-none focus:border-accent';
-const choiceClass = 'min-h-11 rounded-xl border border-contrast/15 px-1.5 text-xs font-bold text-fg aria-pressed:border-accent aria-pressed:bg-accent/10';
-const weekdays = ['一', '二', '三', '四', '五', '六', '日'];
-const activities = Object.entries(CARDIO_ACTIVITIES) as [CardioSchedule['activity'], string][];
-
-export function FatLossChallengeView({ userId, hasProfile, startSignup, onProfileReady, onProgressChanged, onMorning }: Props) {
+export function FatLossChallengeView({
+  userId,
+  hasProfile,
+  startSignup,
+  onProfileReady,
+  onProgressChanged,
+  onMorning,
+  onGoToToday,
+}: Props) {
   const [enrollment, setEnrollment] = useState<FatLossChallenge | null>(null);
-  const [progress, setProgress] = useState<Awaited<ReturnType<typeof getChallengeProgress>> | null>(null);
+  const [progress, setProgress] = useState<Awaited<ReturnType<typeof getChallengeProgress>> | null>(
+    null,
+  );
   const [todayCardio, setTodayCardio] = useState<ScheduledCardio | null>(null);
   const [plans, setPlans] = useState<Awaited<ReturnType<typeof api.getPlans>> | null>(null);
-  const [choosingStrength, setChoosingStrength] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [editing, setEditing] = useState(startSignup && !hasProfile);
+  const [scheduleSheetOpen, setScheduleSheetOpen] = useState(startSignup && !hasProfile);
+  const [strengthSheetOpen, setStrengthSheetOpen] = useState(false);
   const [exitOpen, setExitOpen] = useState(false);
-  const [schedule, setSchedule] = useState(DEFAULT_CARDIO_SCHEDULE);
+  const [schedule, setSchedule] = useState<CardioSchedule>(DEFAULT_CARDIO_SCHEDULE);
   const [name, setName] = useState('');
-  const [cardio, setCardio] = useState('');
+  const [selectedMinutes, setSelectedMinutes] = useState<number | 'custom'>(30);
+  const [customMinutes, setCustomMinutes] = useState('');
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     let active = true;
-    void getFatLossChallenge(userId).then((joined) => {
-      if (!active) return;
-      setEnrollment(joined);
-      if (joined?.cardioSchedule) setSchedule(joined.cardioSchedule);
-    }).catch(() => {
-      if (active) showToast('无法读取挑战状态，请稍后重试', 'error');
-    }).finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
+    void getFatLossChallenge(userId)
+      .then((joined) => {
+        if (!active) return;
+        setEnrollment(joined);
+        if (joined?.cardioSchedule) {
+          setSchedule(joined.cardioSchedule);
+          const preset = DURATION_PRESETS.find((m) => m === joined.cardioSchedule!.minutes);
+          setSelectedMinutes(preset ?? 'custom');
+          if (!preset) setCustomMinutes(String(joined.cardioSchedule.minutes));
+        }
+      })
+      .catch(() => {
+        if (active) showToast('无法读取挑战状态，请稍后重试', 'error');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, [userId]);
 
   useEffect(() => {
     if (!enrollment) return;
     let active = true;
-    void Promise.all([getChallengeProgress(enrollment), api.getToday(userId)]).then(([result, today]) => {
-      if (!active) return;
-      setProgress(result);
-      setTodayCardio(today.preview.today_cardio);
-      setCardio(result.cardioToday?.toString() ?? '');
-    }).catch(() => {
-      if (active) showToast('无法读取今日挑战进度', 'error');
-    });
-    return () => { active = false; };
+    void Promise.all([getChallengeProgress(enrollment), api.getToday(userId)])
+      .then(([result, today]) => {
+        if (!active) return;
+        setProgress(result);
+        setTodayCardio(today.preview.today_cardio);
+        const targetMin =
+          result.cardioToday ??
+          today.preview.today_cardio?.minutes ??
+          enrollment.cardioSchedule?.minutes ??
+          30;
+        if (DURATION_PRESETS.includes(targetMin as (typeof DURATION_PRESETS)[number])) {
+          setSelectedMinutes(targetMin);
+          setCustomMinutes('');
+        } else {
+          setSelectedMinutes('custom');
+          setCustomMinutes(String(targetMin));
+        }
+      })
+      .catch(() => {
+        if (active) showToast('无法读取今日挑战进度', 'error');
+      });
+    return () => {
+      active = false;
+    };
   }, [enrollment, userId]);
 
   useEffect(() => {
     if (!hasProfile) return;
     let active = true;
-    void api.getPlans(userId).then((result) => {
-      if (active) setPlans(result);
-    }).catch(() => {
-      if (active) showToast('无法读取训练计划', 'error');
-    });
-    return () => { active = false; };
+    void api
+      .getPlans(userId)
+      .then((result) => {
+        if (active) setPlans(result);
+      })
+      .catch(() => {
+        if (active) showToast('无法读取训练计划', 'error');
+      });
+    return () => {
+      active = false;
+    };
   }, [hasProfile, userId]);
 
-  const savedStrength = plans?.training_history.filter((plan) => plan.status === 'archived' && !plan.challenge) ?? [];
+  const savedStrength =
+    plans?.training_history.filter((plan) => plan.status === 'archived' && !plan.challenge) ?? [];
+  const activePlans = plans?.training_plans ?? [];
+  const enrolled = Boolean(enrollment && !enrollment.withdrawnOn);
+  const ended = Boolean(enrollment && challengeDay(enrollment.startDate) > CHALLENGE_DAYS);
+
+  const totals = useMemo(() => {
+    if (!progress) return { days: 0, minutes: 0 };
+    return progress.rounds.reduce(
+      (acc, r) => ({ days: acc.days + r.days, minutes: acc.minutes + r.cardio }),
+      { days: 0, minutes: 0 },
+    );
+  }, [progress]);
 
   async function addStrength(choice: { planId: string } | { home: boolean }) {
     if (busy) return;
@@ -97,8 +177,8 @@ export function FatLossChallengeView({ userId, hasProfile, startSignup, onProfil
       const [updatedPlans, today] = await Promise.all([api.getPlans(userId), api.getToday(userId)]);
       setPlans(updatedPlans);
       setTodayCardio(today.preview.today_cardio);
-      setChoosingStrength(false);
-      showToast('训练计划已加入日程', 'success');
+      setStrengthSheetOpen(false);
+      showToast('力量训练计划已启用', 'success');
     } catch (error) {
       showToast(error instanceof Error ? error.message : '无法添加训练计划，请重试', 'error');
     } finally {
@@ -106,21 +186,23 @@ export function FatLossChallengeView({ userId, hasProfile, startSignup, onProfil
     }
   }
 
-  const enrolled = Boolean(enrollment && !enrollment.withdrawnOn);
-  const ended = Boolean(enrollment && challengeDay(enrollment.startDate) > CHALLENGE_DAYS);
-  const showForm = !loading && !ended && (editing || (!enrolled && hasProfile));
-
   async function submitEnrollment(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy || !schedule.weekdays.length || (!hasProfile && !name.trim())) return;
     setBusy(true);
     try {
-      const result = await joinFatLossChallenge(userId, schedule, hasProfile ? undefined : { displayName: name }, enrolled);
+      const result = await joinFatLossChallenge(
+        userId,
+        schedule,
+        hasProfile ? undefined : { displayName: name },
+        enrolled,
+      );
+      setSummaryChallengeHidden(false);
       setEnrollment(result.enrollment);
-      setEditing(false);
+      setScheduleSheetOpen(false);
       if (result.profileCreated) onProfileReady();
       onProgressChanged();
-      showToast(enrolled ? '有氧排期已更新' : '有氧已加入训练表', 'success');
+      showToast(enrolled ? '有氧排期已更新' : `${CHALLENGE_DAYS} 天减脂大作战已开启`, 'success');
     } catch (error) {
       showToast(error instanceof Error ? error.message : '操作失败，请重试', 'error');
     } finally {
@@ -133,9 +215,9 @@ export function FatLossChallengeView({ userId, hasProfile, startSignup, onProfil
     try {
       setEnrollment(await exitFatLossChallenge(fatLossChallengeKey(userId), toLocalIsoDate()));
       setExitOpen(false);
-      setEditing(false);
+      setScheduleSheetOpen(false);
       onProgressChanged();
-      showToast('已退出挑战', 'success');
+      showToast('已退出本次挑战', 'success');
     } catch (error) {
       showToast(error instanceof Error ? error.message : '退出失败，请重试', 'error');
     } finally {
@@ -143,14 +225,21 @@ export function FatLossChallengeView({ userId, hasProfile, startSignup, onProfil
     }
   }
 
+  const effectiveMinutes =
+    selectedMinutes === 'custom' ? Number(customMinutes) : selectedMinutes;
+
   async function submitCardio(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!enrollment || !enrolled || busy) return;
+    if (!Number.isInteger(effectiveMinutes) || effectiveMinutes < 1 || effectiveMinutes > 240) {
+      showToast('请输入 1–240 分钟之间的有效时长', 'error');
+      return;
+    }
     setBusy(true);
     try {
-      setEnrollment(await recordChallengeCardio(enrollment, Number(cardio)));
+      setEnrollment(await recordChallengeCardio(enrollment, effectiveMinutes));
       onProgressChanged();
-      showToast('有氧记录已保存', 'success');
+      showToast(`已打卡 ${effectiveMinutes} 分钟有氧`, 'success');
     } catch (error) {
       showToast(error instanceof Error ? error.message : '有氧记录保存失败，请重试', 'error');
     } finally {
@@ -158,198 +247,407 @@ export function FatLossChallengeView({ userId, hasProfile, startSignup, onProfil
     }
   }
 
+  if (loading) {
+    return (
+      <div className="mx-auto max-w-2xl space-y-5">
+        <div className="-mx-4 -mt-4 h-72 animate-pulse bg-surface sm:mx-0 sm:mt-0 sm:rounded-[28px]" />
+        <div className="h-32 animate-pulse rounded-[20px] bg-surface" />
+        <div className="h-44 animate-pulse rounded-[20px] bg-surface" />
+      </div>
+    );
+  }
+
+  const scheduleSheet = scheduleSheetOpen && (
+    <ChallengeScheduleSheet
+      enrolled={enrolled}
+      hasProfile={hasProfile}
+      busy={busy}
+      name={name}
+      schedule={schedule}
+      onNameChange={setName}
+      onScheduleChange={setSchedule}
+      onSubmit={submitEnrollment}
+      onClose={() => {
+        if (busy) return;
+        setSchedule(enrollment?.cardioSchedule ?? DEFAULT_CARDIO_SCHEDULE);
+        setScheduleSheetOpen(false);
+      }}
+    />
+  );
+
+  if (!enrolled && !ended) {
+    return (
+      <div className="mx-auto max-w-2xl space-y-6 pb-8">
+        <ChallengePromoPage
+          hasProfile={hasProfile}
+          withdrawnOn={enrollment?.withdrawnOn}
+          pastDays={totals.days}
+          pastMinutes={totals.minutes}
+          onStart={() => setScheduleSheetOpen(true)}
+        />
+        {scheduleSheet}
+      </div>
+    );
+  }
+
+  const currentDay = Math.min(CHALLENGE_DAYS, Math.max(1, progress?.day ?? 1));
+  const remainingDays = Math.max(0, CHALLENGE_DAYS - currentDay);
+  const progressPct = Math.round((currentDay / CHALLENGE_DAYS) * 100);
+  const activeRoundIndex = Math.min(CHALLENGE_ROUNDS - 1, Math.floor((currentDay - 1) / 10));
+  const activeActivityLabel = enrollment?.cardioSchedule
+    ? CARDIO_ACTIVITIES[enrollment.cardioSchedule.activity]
+    : '爬楼';
+
   return (
-    <div className="mx-auto max-w-2xl space-y-6">
-      <section className="relative isolate overflow-hidden rounded-[26px] bg-[#11120e] px-5 pb-6 pt-12 text-white sm:px-8 sm:pt-20">
-        <img src="/challenge-fat-loss.webp" alt="" className="absolute inset-0 -z-20 size-full object-cover object-[right_43%]" />
-        <div aria-hidden="true" className="absolute inset-0 -z-10 bg-gradient-to-tr from-[#080908] via-[#080908]/80 to-[#080908]/20" />
-        <div className="text-xs font-bold text-[#CCFF00]">40 天减脂训练</div>
-        <h2 className="mt-2 text-3xl font-black tracking-tight sm:text-5xl">{CHALLENGE_TITLE}</h2>
-        <p className="mt-2 max-w-xs text-sm leading-relaxed text-white/85">力量照自己的训练计划练，也可以加一套三分化。原方案每周 6 次有氧，每次 30–40 分钟，首选爬楼。同一天先练力量，再做有氧。</p>
-        <a href={CHALLENGE_VIDEO} target="_blank" rel="noopener noreferrer"
-          className="mt-2 inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-[#CCFF00]">
-          谭成义 · 专题原视频 <ArrowUpRight className="size-4" aria-hidden="true" />
-        </a>
+    <div className="mx-auto max-w-2xl space-y-6 pb-8">
+      {/* 1. Compact Full-Bleed Dark Progress Hero */}
+      <section className="relative isolate -mx-4 -mt-4 overflow-hidden bg-[#10110f] px-5 pb-6 pt-6 text-white sm:mx-0 sm:mt-0 sm:rounded-[28px] sm:px-7 sm:py-7">
+        <img
+          src="/challenge-fat-loss.webp"
+          alt=""
+          className="absolute inset-0 -z-20 size-full object-cover object-[right_35%] opacity-25"
+        />
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 -z-10 bg-gradient-to-br from-[#0a0b0a]/95 via-[#0a0b0a]/85 to-[#0a0b0a]/60"
+        />
+
+        <div className="flex items-center justify-between gap-2">
+          <span className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-[#CCFF00]">
+            <Flame className="size-3.5" aria-hidden="true" />
+            <span>{ended ? `${CHALLENGE_DAYS} 天挑战已完成` : CHALLENGE_TITLE}</span>
+          </span>
+          {enrollment && progress && (
+            <span className="text-[12px] text-white/55 tabular-nums">
+              {enrollment.startDate.slice(5)} — {progress.lastDate.slice(5)}
+            </span>
+          )}
+        </div>
+
+        <div className="mt-4 flex items-baseline justify-between gap-3">
+          <div className="tabular-nums">
+            <span className="text-[13px] font-medium text-white/65">第 </span>
+            <span className="text-[40px] font-bold leading-none tracking-tight text-white">
+              {currentDay}
+            </span>
+            <span className="ml-1 text-[15px] font-medium text-white/55">
+              / {CHALLENGE_DAYS} 天
+            </span>
+          </div>
+          <span className="text-[13px] font-semibold text-[#CCFF00] tabular-nums">
+            {progressPct}%
+          </span>
+        </div>
+
+        <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-white/15">
+          <div
+            className="h-full rounded-full bg-[#CCFF00] transition-[width] duration-300"
+            style={{ width: `${progressPct}%` }}
+          />
+        </div>
+
+        <div className="mt-5 grid grid-cols-3 divide-x divide-white/10 border-t border-white/10 pt-4 text-center tabular-nums">
+          <div>
+            <div className="text-[18px] font-bold text-white">{totals.days}</div>
+            <div className="mt-0.5 text-[11px] text-white/55">已打卡天数</div>
+          </div>
+          <div>
+            <div className="text-[18px] font-bold text-white">{totals.minutes}</div>
+            <div className="mt-0.5 text-[11px] text-white/55">累计分钟</div>
+          </div>
+          <div>
+            <div className="text-[18px] font-bold text-white">{remainingDays}</div>
+            <div className="mt-0.5 text-[11px] text-white/55">剩余天数</div>
+          </div>
+        </div>
       </section>
 
-      {loading && <p className="text-sm text-muted" role="status">正在读取挑战状态…</p>}
-      {!loading && !hasProfile && !showForm && !enrolled && !ended && (
-        <button type="button" onClick={() => setEditing(true)} className="volt-btn min-h-11 rounded-full px-5 text-sm font-bold">
-          按挑战一键建档
-        </button>
+      {/* 2. Today's Cardio One-Tap Check-in Card */}
+      {enrolled && !ended && (
+        <section className="apple-card p-5 sm:p-6">
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <span
+                className={`flex size-10 shrink-0 items-center justify-center rounded-full ${
+                  progress?.cardioToday != null
+                    ? 'bg-[#30D158]/15 text-success'
+                    : 'bg-raised text-accent'
+                }`}
+              >
+                {progress?.cardioToday != null ? (
+                  <Check className="size-4 stroke-[2.6]" />
+                ) : (
+                  <Footprints className="size-4" aria-hidden="true" />
+                )}
+              </span>
+              <div>
+                <h3 className="text-[16px] font-bold text-fg">
+                  {todayCardio
+                    ? `今日有氧 · ${CARDIO_ACTIVITIES[todayCardio.activity]}`
+                    : '今日有氧休息 · 可自由补卡'}
+                </h3>
+                <p className="mt-0.5 text-[12px] text-muted tabular-nums">
+                  {progress?.cardioToday != null
+                    ? `今日已打卡 ${progress.cardioToday} 分钟`
+                    : todayCardio
+                      ? `目标 ${todayCardio.minutes} 分钟${todayCardio.afterStrength ? ' · 建议力量后完成' : ''}`
+                      : `当前排期：${activeActivityLabel} · 每周 ${enrollment?.cardioSchedule?.weekdays.length ?? 6} 次`}
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <form onSubmit={submitCardio} className="mt-5 space-y-3.5">
+            <div className="grid grid-cols-4 gap-2">
+              {DURATION_PRESETS.map((minutes) => {
+                const active = selectedMinutes === minutes;
+                return (
+                  <button
+                    key={minutes}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setSelectedMinutes(minutes)}
+                    className={`min-h-10 rounded-xl text-[13px] font-semibold tabular-nums transition active:scale-95 ${
+                      active ? 'bg-fg text-canvas' : 'bg-raised text-subtle hover:text-fg'
+                    }`}
+                  >
+                    {minutes} 分
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                aria-pressed={selectedMinutes === 'custom'}
+                onClick={() => setSelectedMinutes('custom')}
+                className={`min-h-10 rounded-xl text-[13px] font-semibold transition active:scale-95 ${
+                  selectedMinutes === 'custom'
+                    ? 'bg-fg text-canvas'
+                    : 'bg-raised text-subtle hover:text-fg'
+                }`}
+              >
+                自定义
+              </button>
+            </div>
+
+            {selectedMinutes === 'custom' && (
+              <div className="flex items-center gap-2 rounded-xl bg-raised px-4 py-2.5">
+                <input
+                  type="number"
+                  min={1}
+                  max={240}
+                  step={1}
+                  inputMode="numeric"
+                  required
+                  value={customMinutes}
+                  onChange={(event) => setCustomMinutes(event.target.value)}
+                  placeholder="输入实际分钟数"
+                  className="w-full min-w-0 bg-transparent text-[15px] font-semibold text-fg tabular-nums outline-none"
+                />
+                <span className="shrink-0 text-[13px] text-muted">分钟</span>
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={busy || !effectiveMinutes || effectiveMinutes < 1}
+              className="volt-btn flex min-h-12 w-full items-center justify-center gap-1.5 rounded-full text-[15px] disabled:opacity-50"
+            >
+              <span>
+                {busy
+                  ? '保存中…'
+                  : progress?.cardioToday != null
+                    ? `更新为 ${effectiveMinutes || '--'} 分钟`
+                    : `完成今日有氧 · ${effectiveMinutes || '--'} 分钟`}
+              </span>
+            </button>
+          </form>
+        </section>
       )}
 
-      {!loading && hasProfile && !ended && (
-        <section className="apple-card space-y-3 p-4 sm:p-5" aria-labelledby="challenge-strength">
-          <div className="flex flex-wrap items-center justify-between gap-x-3">
-            <h3 id="challenge-strength" className="flex items-center gap-2 text-base font-black text-fg">
-              <Dumbbell className="size-4 text-accent" aria-hidden="true" />力量训练
+      {/* 3. Synergy Strip: Morning State + Strength Plan Synergy */}
+      {enrolled && !ended && (
+        <section className="apple-card divide-y divide-contrast/[0.06] px-4">
+          <button
+            type="button"
+            onClick={onMorning}
+            className="flex min-h-14 w-full items-center gap-3 text-left transition active:opacity-70"
+          >
+            <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-raised text-accent">
+              <Moon className="size-4" aria-hidden="true" />
+            </span>
+            <span className="flex-1 text-[15px] font-semibold text-fg">晨起体重与状态</span>
+            <span
+              className={`text-[13px] font-medium ${
+                progress?.morningRecordedToday ? 'text-success' : 'text-muted'
+              }`}
+            >
+              {progress?.morningRecordedToday ? '已记录' : '待记录'}
+            </span>
+            <ChevronRight className="size-4 text-faint" aria-hidden="true" />
+          </button>
+
+          {activePlans.length > 0 ? (
+            <button
+              type="button"
+              onClick={onGoToToday}
+              className="flex min-h-14 w-full items-center gap-3 text-left transition active:opacity-70"
+            >
+              <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-raised text-muted">
+                <Dumbbell className="size-4" aria-hidden="true" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-[15px] font-semibold text-fg">协同力量训练</span>
+                <span className="block truncate text-[12px] text-muted">
+                  {cleanPlanName(activePlans[0]!.title)}
+                  {activePlans.length > 1 ? ` 等 ${activePlans.length} 套` : ''} · 先力量后有氧
+                </span>
+              </span>
+              <span className="shrink-0 text-[13px] font-medium text-accent">去训练</span>
+              <ChevronRight className="size-4 shrink-0 text-faint" aria-hidden="true" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setStrengthSheetOpen(true)}
+              className="flex min-h-14 w-full items-center gap-3 text-left transition active:opacity-70"
+            >
+              <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-raised text-accent">
+                <Dumbbell className="size-4" aria-hidden="true" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-[15px] font-semibold text-fg">搭配力量训练</span>
+                <span className="block truncate text-[12px] text-muted">
+                  当前仅有氧，配一套力量计划更能保肌
+                </span>
+              </span>
+              <span className="shrink-0 text-[13px] font-semibold text-accent">添加</span>
+              <ChevronRight className="size-4 shrink-0 text-faint" aria-hidden="true" />
+            </button>
+          )}
+        </section>
+      )}
+
+      {/* 4. 3-Stage 10-Day Review Timeline */}
+      {progress && (
+        <div>
+          <div className="mb-2.5 flex items-baseline justify-between px-1">
+            <h3 className="text-[13px] font-medium text-muted">
+              {CHALLENGE_ROUNDS} 轮 10 天阶段复盘
             </h3>
-            <button type="button" aria-expanded={choosingStrength} aria-controls={choosingStrength ? 'challenge-strength-options' : undefined}
-              disabled={busy} onClick={() => setChoosingStrength((value) => !value)}
-              className="min-h-11 text-sm font-bold text-accent disabled:opacity-50">
-              {choosingStrength ? '收起' : '添加训练计划'}
-            </button>
+            <span className="text-[12px] text-muted tabular-nums">
+              当前第 {activeRoundIndex + 1}/{CHALLENGE_ROUNDS} 阶段
+            </span>
           </div>
-          {plans && (plans.training_plans.length ? (
-            <ul className="space-y-1">
-              {plans.training_plans.map((plan) => (
-                <li key={plan.plan_id} className="break-words text-sm text-fg">{plan.title}</li>
-              ))}
-            </ul>
-          ) : <p className="text-sm text-muted">还没有训练计划。可以启用以前的计划，或按场地添加一套三分化。</p>)}
-          {choosingStrength && (
-            <div id="challenge-strength-options" className="space-y-3 border-t border-contrast/10 pt-3">
-              {savedStrength.length > 0 && (
-                <ul className="divide-y divide-contrast/10">
-                  {savedStrength.map((plan) => (
-                    <li key={plan.plan_id} className="flex items-center justify-between gap-3">
-                      <span className="min-w-0 break-words text-sm text-fg">{plan.title}</span>
-                      <button type="button" disabled={busy} onClick={() => void addStrength({ planId: plan.plan_id })}
-                        aria-label={`加入训练表：${plan.title}`} className="min-h-11 shrink-0 text-xs font-bold text-accent disabled:opacity-50">加入训练表</button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-              <p className="text-xs text-muted">新计划每周 3 练，之后可在训练档案里调整训练日。</p>
-              <div className="grid grid-cols-2 gap-2">
-                <button type="button" disabled={busy} onClick={() => void addStrength({ home: true })} className={choiceClass}>添加居家三分化</button>
-                <button type="button" disabled={busy} onClick={() => void addStrength({ home: false })} className={choiceClass}>添加健身房三分化</button>
-              </div>
-              {busy && <p role="status" className="text-xs text-muted">正在加入训练表…</p>}
-            </div>
-          )}
-        </section>
-      )}
-
-      {enrollment && progress && (
-        <section className="space-y-4">
-          <div className="flex flex-wrap items-start justify-between gap-x-4">
-            <div className="space-y-1.5">
-              <h3 className="text-lg font-black text-fg">
-                {enrollment.withdrawnOn ? '已退出挑战' : ended ? '40 天挑战已结束' : `挑战第 ${progress.day} / ${CHALLENGE_DAYS} 天`}
-              </h3>
-              <p className="text-xs text-muted">{enrollment.startDate} 至 {progress.lastDate}</p>
-              {enrolled && !ended && enrollment.cardioSchedule && (
-                <p className="text-sm text-fg">每周 {enrollment.cardioSchedule.weekdays.length} 次 · 每次 {enrollment.cardioSchedule.minutes} 分钟</p>
-              )}
-            </div>
-            {enrolled && !ended && !editing && (
-              <button type="button" onClick={() => setEditing(true)}
-                className="inline-flex min-h-11 items-center gap-1 text-sm font-bold text-accent">
-                调整有氧排期 <ChevronRight className="size-4" aria-hidden="true" />
-              </button>
-            )}
-          </div>
-          {enrolled && progress.day >= 1 && !ended && !editing && (
-            <>
-              <div className="apple-card p-4">
-                <div className="flex items-center gap-2 text-sm font-bold text-fg">
-                  <Footprints className="size-4 text-accent" aria-hidden="true" />
-                  {todayCardio ? `今日有氧 · ${CARDIO_ACTIVITIES[todayCardio.activity]} ${todayCardio.minutes} 分钟` : '今天没有排有氧'}
+          <section className="apple-card divide-y divide-contrast/[0.06] px-4">
+            {progress.rounds.map((round, index) => {
+              const isCurrent = !ended && index === activeRoundIndex;
+              const isFuture = !ended && index > activeRoundIndex;
+              return (
+                <div
+                  key={round.from}
+                  className={`flex items-center justify-between gap-3 py-3.5 ${
+                    isFuture ? 'opacity-45' : ''
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="text-[14px] font-semibold text-fg tabular-nums">
+                        第 {index * 10 + 1}–{(index + 1) * 10} 天
+                      </span>
+                      {isCurrent && (
+                        <span className="rounded-md bg-raised px-1.5 py-0.5 text-[11px] font-semibold text-accent">
+                          进行中
+                        </span>
+                      )}
+                    </div>
+                    <div className="mt-0.5 text-[12px] text-muted tabular-nums">
+                      {isFuture
+                        ? `${round.from.slice(5)} 开启`
+                        : round.days > 0
+                          ? `有氧 ${round.days} 天 · 累计 ${round.cardio} 分钟`
+                          : '本阶段暂无有氧打卡'}
+                    </div>
+                  </div>
+                  <div className="shrink-0 text-right text-[13px] font-semibold tabular-nums">
+                    {isFuture ? (
+                      <span className="text-[12px] font-normal text-faint">待开启</span>
+                    ) : round.weightChange !== null ? (
+                      <span className={round.weightChange <= 0 ? 'text-success' : 'text-fg'}>
+                        {round.weightChange > 0 ? '+' : ''}
+                        {round.weightChange.toFixed(1)} kg
+                      </span>
+                    ) : (
+                      <span className="text-[12px] font-normal text-muted">--</span>
+                    )}
+                  </div>
                 </div>
-                {todayCardio?.afterStrength && <p className="mt-1 text-xs text-muted">排在力量训练之后</p>}
-                {progress.cardioToday != null && <p className="mt-1 text-xs font-semibold text-success">已记录 {progress.cardioToday} 分钟</p>}
-                <form onSubmit={submitCardio} className="mt-3 flex items-end gap-2">
-                  <label className="min-w-0 flex-1 text-sm font-bold text-fg">实际时长（分钟）
-                    <input type="number" min="1" max="240" step="1" inputMode="numeric" required
-                      value={cardio} onChange={(event) => setCardio(event.target.value)} placeholder="填写实际时长" className={fieldClass} />
-                  </label>
-                  <button type="submit" disabled={busy || !cardio} className="volt-btn min-h-11 rounded-xl px-4 text-sm font-bold disabled:opacity-50">保存有氧</button>
-                </form>
-              </div>
-              <button type="button" onClick={onMorning} className="flex min-h-12 w-full items-center gap-2 border-y border-contrast/10 text-left text-sm text-fg">
-                <Moon className="size-4 text-accent" aria-hidden="true" />
-                <span className="flex-1 font-bold">晨起状态</span>
-                <span className="text-xs text-muted">{progress.morningRecordedToday ? '已记录' : '待记录'}</span>
-                <ChevronRight className="size-4 text-muted" aria-hidden="true" />
-              </button>
-            </>
-          )}
-        </section>
+              );
+            })}
+          </section>
+        </div>
       )}
 
-      {showForm && (
-        <form onSubmit={submitEnrollment} className="apple-card p-4 sm:p-5">
-          <div className="mb-3 flex items-center justify-between gap-2">
-            <h3 className="text-lg font-black text-fg">{!hasProfile ? '创建档案并安排有氧' : '安排有氧'}</h3>
-            {editing && <button type="button" onClick={() => {
-              setSchedule(enrollment?.cardioSchedule ?? DEFAULT_CARDIO_SCHEDULE);
-              setEditing(false);
-            }} className="min-h-11 px-2 text-sm font-semibold text-muted">取消</button>}
-          </div>
-          <fieldset disabled={busy} className="space-y-4">
-            {!hasProfile && (
-              <label className="block text-sm font-bold text-fg">怎么称呼你
-                <input value={name} onChange={(event) => setName(event.target.value)} placeholder="输入昵称" required maxLength={32} className={fieldClass} />
-              </label>
-            )}
-            <fieldset>
-              <legend className="mb-2 text-sm font-bold text-fg">有氧方式</legend>
-              <div className="grid grid-cols-3 gap-2">
-                {activities.map(([activity, label]) => (
-                  <button type="button" key={activity} aria-pressed={schedule.activity === activity} className={choiceClass}
-                    onClick={() => setSchedule((value) => ({ ...value, activity }))}>{label}</button>
-                ))}
-              </div>
-            </fieldset>
-            <fieldset>
-              <legend className="mb-2 text-sm font-bold text-fg">每周哪几天 · 已选 {schedule.weekdays.length} 天</legend>
-              <div className="grid grid-cols-7 gap-1.5">
-                {weekdays.map((label, index) => {
-                  const day = index + 1;
-                  const selected = schedule.weekdays.includes(day);
-                  return <button type="button" key={label} aria-label={`周${label}`} aria-pressed={selected} className={choiceClass}
-                    onClick={() => setSchedule((value) => ({
-                      ...value, weekdays: selected ? value.weekdays.filter((item) => item !== day) : [...value.weekdays, day],
-                    }))}>{label}</button>;
-                })}
-              </div>
-            </fieldset>
-            <fieldset>
-              <legend className="mb-2 text-sm font-bold text-fg">每次目标时长</legend>
-              <div className="grid grid-cols-3 gap-2">
-                {[20, 30, 40].map((minutes) => (
-                  <button type="button" key={minutes} aria-pressed={schedule.minutes === minutes} className={choiceClass}
-                    onClick={() => setSchedule((value) => ({ ...value, minutes }))}>{minutes} 分钟</button>
-                ))}
-              </div>
-            </fieldset>
-            <button type="submit" disabled={!schedule.weekdays.length || (!hasProfile && !name.trim())}
-              className="volt-btn min-h-11 w-full rounded-full px-4 text-sm font-bold disabled:opacity-50">
-              {busy ? '正在保存…' : enrolled ? '保存有氧排期' : !hasProfile ? '一键建档并加入' : '把有氧加进训练表'}
+      {/* 5. Grouped Activity Management & Exit */}
+      <div>
+        <div className="mb-2.5 px-1 text-[13px] font-medium text-muted">活动管理</div>
+        <section className="apple-card divide-y divide-contrast/[0.06] px-4">
+          {enrolled && !ended && (
+            <button
+              type="button"
+              onClick={() => setScheduleSheetOpen(true)}
+              className="flex min-h-13 w-full items-center gap-3 text-left transition active:opacity-70"
+            >
+              <SlidersHorizontal className="size-4 shrink-0 text-muted" aria-hidden="true" />
+              <span className="flex-1 text-[15px] font-medium text-fg">调整有氧排期</span>
+              <span className="text-[13px] text-muted tabular-nums">
+                {activeActivityLabel} · {enrollment?.cardioSchedule?.weekdays.length ?? 6} 次/周
+              </span>
+              <ChevronRight className="size-4 shrink-0 text-faint" aria-hidden="true" />
             </button>
-          </fieldset>
-        </form>
-      )}
+          )}
 
-      {enrollment && progress && (
-        <section className="space-y-2 border-t border-contrast/10 pt-4">
-          <h3 className="text-sm font-black text-fg">10 天复盘</h3>
-          <div className="divide-y divide-contrast/10">
-            {progress.rounds.filter((round) => round.from <= (enrollment.withdrawnOn ?? progress.today)).map((round, index) => (
-              <div key={round.from} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 py-2.5 text-sm text-fg">
-                <div className="font-bold">第 {index * 10 + 1}–{(index + 1) * 10} 天</div>
-                <div className="text-xs text-muted">{round.days ? `有氧 ${round.days} 天 · ${round.cardio} 分钟` : '暂无有氧记录'}
-                  {round.weightChange !== null && ` · 体重变化 ${round.weightChange > 0 ? '+' : ''}${round.weightChange.toFixed(1)} kg`}
-                </div>
-              </div>
-            ))}
-          </div>
-          {enrolled && !ended && <button type="button" onClick={() => setExitOpen(true)} className="min-h-11 text-sm font-semibold text-danger">退出挑战</button>}
+          <button
+            type="button"
+            onClick={openChallengeVideo}
+            className="flex min-h-13 w-full items-center gap-3 text-left transition active:opacity-70"
+          >
+            <Calendar className="size-4 shrink-0 text-muted" aria-hidden="true" />
+            <span className="flex-1 text-[15px] font-medium text-fg">专题原视频与规则</span>
+            <span className="text-[13px] text-muted">谭成义</span>
+            <ChevronRight className="size-4 shrink-0 text-faint" aria-hidden="true" />
+          </button>
         </section>
-      )}
 
+        {enrolled && !ended && (
+          <button
+            type="button"
+            onClick={() => setExitOpen(true)}
+            className="apple-card mt-3 flex min-h-13 w-full items-center justify-center text-[15px] font-semibold text-danger transition active:bg-raised"
+          >
+            退出本次挑战
+          </button>
+        )}
+      </div>
+
+      {scheduleSheet}
+      {strengthSheetOpen && (
+        <ChallengeStrengthSheet
+          busy={busy}
+          savedStrength={savedStrength}
+          onAddStrength={(choice) => void addStrength(choice)}
+          onClose={() => {
+            if (!busy) setStrengthSheetOpen(false);
+          }}
+        />
+      )}
       {exitOpen && (
-        <BottomSheet title="退出挑战" onClose={() => { if (!busy) setExitOpen(false); }} desktopCentered>
-          <div className="safe-pb space-y-4 px-5 pt-4">
-            <p className="text-sm leading-relaxed text-muted">退出后，日程会移除挑战有氧安排。训练计划和已经记录的有氧都保留。</p>
-            <div className="grid grid-cols-2 gap-2">
-              <button type="button" disabled={busy} onClick={() => setExitOpen(false)} className="min-h-11 rounded-xl border border-contrast/15 text-sm font-bold text-fg">取消</button>
-              <button type="button" disabled={busy} onClick={() => void confirmExit()} className="min-h-11 rounded-xl bg-danger/10 text-sm font-bold text-danger disabled:opacity-50">确认退出</button>
-            </div>
-          </div>
-        </BottomSheet>
+        <ChallengeExitSheet
+          busy={busy}
+          onConfirm={() => void confirmExit()}
+          onClose={() => {
+            if (!busy) setExitOpen(false);
+          }}
+        />
       )}
     </div>
   );

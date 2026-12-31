@@ -10,6 +10,7 @@ import type {
 } from '@apexcoach/shared';
 import { calculateNutritionPlan, type BodyType } from './calculators';
 import { searchStaticKnowledge } from './knowledge';
+import { uid } from './uid';
 import {
   GYM_PPL_DAYS,
   HOME_DAYS,
@@ -26,14 +27,6 @@ interface EquipmentCaps {
   hasDumbbell: boolean;
   hasBand: boolean;
   isBodyweightOnly: boolean;
-}
-
-function uid(prefix: string): string {
-  const raw =
-    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-      ? crypto.randomUUID().replace(/-/g, '').slice(0, 12)
-      : Math.random().toString(36).slice(2, 14);
-  return `${prefix}_${raw}`;
 }
 
 export function defaultTrainingWeekdays(daysPerWeek: number): number[] {

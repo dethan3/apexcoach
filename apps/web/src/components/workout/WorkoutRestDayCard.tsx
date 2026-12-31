@@ -1,4 +1,5 @@
-import { ChevronRight } from 'lucide-react';
+import { ArrowRight, ChevronRight } from 'lucide-react';
+import { parseDayLabel } from '../../local/dayLabel';
 
 export interface AvailableWorkoutDay {
   plan_id: string;
@@ -30,64 +31,82 @@ export function WorkoutRestDayCard({
   onGoToRestNutrition,
 }: Props) {
   return (
-    <div className="space-y-6">
-      <section className="apple-card p-5 sm:p-6">
-        <div className="text-[13px] font-medium text-muted">
+    <div className="space-y-5">
+      <section className="apple-card p-6 sm:p-7">
+        <div className="text-[13px] text-muted">
           {todayFormatted ? `${todayFormatted} · ` : ''}
-          {hasCardio ? '力量休息日' : '计划休息日'}
+          {hasCardio ? '力量休息日' : '休息日'}
         </div>
-        <h2 className="mt-2 text-[24px] font-bold tracking-tight text-fg">今日休息</h2>
-        <p className="mt-1 text-[14px] text-muted">恢复体力，也可提前加练</p>
+        <h2 className="mt-3 text-[24px] font-bold tracking-tight text-fg sm:text-[26px]">
+          今日休息
+        </h2>
+        <p className="mt-1.5 text-[14px] text-muted">恢复体力，状态好可随时加练</p>
 
-        <div className="mt-5 flex flex-wrap items-center gap-3">
-          <button
-            type="button"
-            onClick={onStartNextWorkout}
-            className="volt-btn inline-flex min-h-11 items-center rounded-full px-6 text-[14px]"
-          >
-            提前开始下一练 →
-          </button>
-          <button
-            type="button"
-            onClick={onGoToRestNutrition}
-            className="inline-flex min-h-11 items-center gap-0.5 px-2 text-[14px] font-medium text-muted transition hover:text-fg"
-          >
-            <span>休息日饮食</span>
-            <ChevronRight className="size-4" />
-          </button>
-          {onGoToMorningLogs && (
-            <button
-              type="button"
-              onClick={onGoToMorningLogs}
-              className="inline-flex min-h-11 items-center gap-0.5 px-2 text-[14px] font-medium text-muted transition hover:text-fg"
-            >
-              <span>晨起记录</span>
-              <ChevronRight className="size-4" aria-hidden="true" />
-            </button>
-          )}
-        </div>
+        <button
+          type="button"
+          onClick={onStartNextWorkout}
+          className="volt-btn mt-6 flex min-h-12 w-full items-center justify-center gap-2 rounded-full px-6 text-[15px]"
+        >
+          <span>提前开始下一练</span>
+          <ArrowRight className="size-4" aria-hidden="true" />
+        </button>
       </section>
+
+      <div className={`grid gap-3 ${onGoToMorningLogs ? 'grid-cols-2' : 'grid-cols-1'}`}>
+        <button
+          type="button"
+          onClick={onGoToRestNutrition}
+          className="apple-card flex min-h-13 items-center justify-between px-4 text-left text-[14px] font-semibold text-fg transition active:bg-raised"
+        >
+          <span>休息日饮食</span>
+          <ChevronRight className="size-4 text-faint" aria-hidden="true" />
+        </button>
+        {onGoToMorningLogs && (
+          <button
+            type="button"
+            onClick={onGoToMorningLogs}
+            className="apple-card flex min-h-13 items-center justify-between px-4 text-left text-[14px] font-semibold text-fg transition active:bg-raised"
+          >
+            <span>晨起记录</span>
+            <ChevronRight className="size-4 text-faint" aria-hidden="true" />
+          </button>
+        )}
+      </div>
 
       {availableDays.length > 0 && (
         <div>
-          <div className="mb-2.5 px-1 text-[13px] font-semibold text-muted">或任选一个训练日</div>
+          <div className="mb-2.5 px-1 text-[13px] font-medium text-muted">任选一个训练日</div>
           <section className="apple-card divide-y divide-contrast/[0.06] px-4">
-            {availableDays.map((d) => (
-              <button
-                key={`${d.plan_id}:${d.day_index}`}
-                type="button"
-                onClick={() => onSelectDay(d.plan_id, d.day_index)}
-                className="flex min-h-14 w-full items-center justify-between gap-3 py-3 text-left transition active:opacity-70"
-              >
-                <div className="min-w-0">
-                  <div className="truncate text-[15px] font-semibold text-fg">
-                    {multipleRoutines ? `${d.plan_title} · ${d.day_label}` : d.day_label}
+            {availableDays.map((d) => {
+              const parsed = parseDayLabel(d.day_label);
+              return (
+                <button
+                  key={`${d.plan_id}:${d.day_index}`}
+                  type="button"
+                  onClick={() => onSelectDay(d.plan_id, d.day_index)}
+                  className="flex min-h-14 w-full items-center justify-between gap-3 py-3 text-left transition active:opacity-70"
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      {parsed.dayTag && (
+                        <span className="shrink-0 rounded-md bg-raised px-1.5 py-0.5 text-[11px] font-semibold text-subtle">
+                          {parsed.dayTag}
+                        </span>
+                      )}
+                      <span className="truncate text-[15px] font-semibold text-fg">
+                        {multipleRoutines ? `${d.plan_title} · ${parsed.title}` : parsed.title}
+                      </span>
+                    </div>
+                    {(parsed.muscles.length > 0 || d.focus) && (
+                      <div className="mt-1 truncate text-[12px] text-muted">
+                        {parsed.muscles.length > 0 ? parsed.muscles.join(' · ') : d.focus}
+                      </div>
+                    )}
                   </div>
-                  <div className="mt-0.5 truncate text-[13px] text-muted">{d.focus}</div>
-                </div>
-                <ChevronRight className="size-4 shrink-0 text-faint" />
-              </button>
-            ))}
+                  <ChevronRight className="size-4 shrink-0 text-faint" aria-hidden="true" />
+                </button>
+              );
+            })}
           </section>
         </div>
       )}

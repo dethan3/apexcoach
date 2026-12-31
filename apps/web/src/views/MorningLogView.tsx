@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronRight, ClipboardList, Plus } from 'lucide-react';
 import type { DailyLogRecord } from '@apexcoach/shared';
 import { api } from '../api';
 import { BottomSheet } from '../components/BottomSheet';
 import { formatMorningDate, MORNING_METRICS, MorningLogEditor, MorningLogStatus } from '../components/MorningLogEditor';
+import { useCachedQuery } from '../hooks/useCachedQuery';
 import { toLocalIsoDate } from '../local/progress';
 
 const PAGE_SIZE = 30;
@@ -30,30 +31,25 @@ function RecordRow({ record, onOpen }: { record: DailyLogRecord; onOpen: () => v
 }
 
 export function MorningLogView({ userId, onLogSaved }: { userId: string; onLogSaved: () => void }) {
-  const [records, setRecords] = useState<DailyLogRecord[]>([]);
-  const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
-  const [reload, setReload] = useState(0);
+  const {
+    data: fetchedRecords,
+    setData: setRecords,
+    loading,
+    reload: reloadLogs,
+  } = useCachedQuery<DailyLogRecord[]>({
+    cacheKey: `morning:${userId}`,
+    query: async () => {
+      setLoadFailed(false);
+      return api.listDailyLogs(userId);
+    },
+    deps: [userId],
+    onError: () => setLoadFailed(true),
+  });
+  const records = fetchedRecords ?? [];
   const [visible, setVisible] = useState(PAGE_SIZE);
   const [selection, setSelection] = useState<Selection | null>(null);
   const today = toLocalIsoDate();
-
-  useEffect(() => {
-    let active = true;
-    api.listDailyLogs(userId).then(
-      (logs) => {
-        if (!active) return;
-        setRecords(logs);
-        setLoading(false);
-      },
-      () => {
-        if (!active) return;
-        setLoadFailed(true);
-        setLoading(false);
-      },
-    );
-    return () => { active = false; };
-  }, [userId, reload]);
 
   const todayRecord = records.find((record) => record.log_date === today);
   const history = records.filter((record) => record.log_date !== today);
@@ -62,8 +58,11 @@ export function MorningLogView({ userId, onLogSaved }: { userId: string; onLogSa
     : undefined;
 
   function onSaved(record: DailyLogRecord) {
-    setRecords((previous) => [...previous.filter((old) => old.log_date !== record.log_date), record]
-      .sort((a, b) => b.log_date.localeCompare(a.log_date)));
+    setRecords((previous) =>
+      [...(previous ?? []).filter((old) => old.log_date !== record.log_date), record].sort((a, b) =>
+        b.log_date.localeCompare(a.log_date),
+      ),
+    );
     setSelection(null);
     onLogSaved();
   }
@@ -74,37 +73,38 @@ export function MorningLogView({ userId, onLogSaved }: { userId: string; onLogSa
       <section className="apple-card mx-auto max-w-xl space-y-3 p-5">
         <p className="text-sm text-muted">暂时无法读取晨起记录。</p>
         <button type="button" className="text-sm font-bold text-accent" onClick={() => {
-          setLoading(true);
           setLoadFailed(false);
-          setReload((value) => value + 1);
+          void reloadLogs();
         }}>重试</button>
       </section>
     );
   }
 
   return (
-    <div className="mx-auto max-w-xl space-y-5 pb-[calc(3.5rem+env(safe-area-inset-bottom,0px))]">
-      <section className="apple-card overflow-hidden">
-        <div className="flex items-center justify-between gap-2 px-4 pt-4">
-          <h2 className="text-base font-black text-fg">今天</h2>
+    <div className="mx-auto max-w-xl space-y-6 pb-[calc(3.5rem+env(safe-area-inset-bottom,0px))]">
+      <div>
+        <div className="mb-2 flex items-center justify-between px-1">
+          <h2 className="text-[13px] font-semibold text-muted">今天</h2>
           <MorningLogStatus recorded={Boolean(todayRecord)} />
         </div>
-        {todayRecord ? (
-          <RecordRow record={todayRecord} onOpen={() => setSelection({ mode: 'details', date: today })} />
-        ) : (
-          <p className="px-4 pb-4 pt-2 text-sm text-muted">{formatMorningDate(today)}</p>
-        )}
-      </section>
+        <section className="apple-card overflow-hidden">
+          {todayRecord ? (
+            <RecordRow record={todayRecord} onOpen={() => setSelection({ mode: 'details', date: today })} />
+          ) : (
+            <p className="px-4 py-4 text-[14px] text-muted">{formatMorningDate(today)} · 尚未记录</p>
+          )}
+        </section>
+      </div>
 
       <section>
-        <div className="flex items-center justify-between gap-2 px-1">
-          <h2 className="text-base font-black text-fg">历史记录</h2>
-          <button type="button" onClick={() => setSelection({ mode: 'backfill' })} className="min-h-11 px-1 text-sm font-bold text-accent">
+        <div className="mb-2 flex items-center justify-between gap-2 px-1">
+          <h2 className="text-[13px] font-semibold text-muted">历史记录</h2>
+          <button type="button" onClick={() => setSelection({ mode: 'backfill' })} className="px-1 text-[13px] font-semibold text-accent">
             补记
           </button>
         </div>
         {history.length ? (
-          <div className="apple-card divide-y divide-contrast/10 overflow-hidden">
+          <div className="apple-card divide-y divide-contrast/[0.06] overflow-hidden">
             {history.slice(0, visible).map((record) => (
               <RecordRow key={record.log_date} record={record} onOpen={() => setSelection({ mode: 'details', date: record.log_date })} />
             ))}

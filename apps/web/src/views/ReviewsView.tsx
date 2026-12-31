@@ -1,47 +1,41 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import {
   Award,
   CheckCircle,
   ChevronDown,
   ChevronUp,
   ClipboardCheck,
+  Pencil,
   Trash2,
   TrendingUp,
 } from 'lucide-react';
+import type { WorkoutSessionRecord } from '@apexcoach/shared';
 import { api } from '../api';
-import { ModalOverlay } from '../components/ModalOverlay';
+import { BottomSheet } from '../components/BottomSheet';
 import { showToast } from '../components/Toast';
 import { TrendChart } from '../components/TrendChart';
+import { WorkoutEditSheet } from '../components/workout/WorkoutEditSheet';
+import { useCachedQuery } from '../hooks/useCachedQuery';
 
 interface Props {
   userId: string;
 }
 
 export function ReviewsView({ userId }: Props) {
-  const [loading, setLoading] = useState(true);
+  const { data, loading, reload: load } = useCachedQuery<Awaited<ReturnType<typeof api.getReviews>>>({
+    cacheKey: `reviews:${userId}`,
+    query: () => api.getReviews(userId),
+    deps: [userId],
+    onError: (err) =>
+      showToast(err instanceof Error ? err.message : '加载训练进度失败，请稍后重试', 'error'),
+  });
   const [running, setRunning] = useState(false);
-  const [data, setData] = useState<Awaited<ReturnType<typeof api.getReviews>> | null>(null);
   const [expandedSessionId, setExpandedSessionId] = useState<string | null>(null);
+  const [editSession, setEditSession] = useState<WorkoutSessionRecord | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; label: string; date: string } | null>(
     null,
   );
   const [deleting, setDeleting] = useState(false);
-
-  async function load() {
-    setLoading(true);
-    try {
-      const res = await api.getReviews(userId);
-      setData(res);
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : '加载训练进度失败，请稍后重试', 'error');
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  useEffect(() => {
-    load();
-  }, [userId]);
 
   async function handleRunReview(period: '10_day' | '4_week') {
     setRunning(true);
@@ -309,6 +303,15 @@ export function ReviewsView({ userId }: Props) {
                     </button>
                     <button
                       type="button"
+                      onClick={() => setEditSession(s)}
+                      aria-label="编辑此次记录"
+                      title="编辑此次记录"
+                      className="ml-1 flex size-8 shrink-0 items-center justify-center rounded-full text-faint transition hover:text-fg"
+                    >
+                      <Pencil className="size-3.5" />
+                    </button>
+                    <button
+                      type="button"
                       onClick={() =>
                         setDeleteTarget({
                           id: s.session_id,
@@ -318,7 +321,7 @@ export function ReviewsView({ userId }: Props) {
                       }
                       aria-label="删除此次记录"
                       title="删除此次记录"
-                      className="ml-1 flex size-8 shrink-0 items-center justify-center rounded-full text-faint transition hover:text-danger"
+                      className="flex size-8 shrink-0 items-center justify-center rounded-full text-faint transition hover:text-danger"
                     >
                       <Trash2 className="size-3.5" />
                     </button>
@@ -358,38 +361,44 @@ export function ReviewsView({ userId }: Props) {
         </div>
       </div>
 
+      {editSession && (
+        <WorkoutEditSheet
+          session={editSession}
+          onSaved={() => void load()}
+          onClose={() => setEditSession(null)}
+        />
+      )}
+
       {deleteTarget && (
-        <ModalOverlay
-          className="items-end p-4 backdrop-blur-md sm:items-center"
+        <BottomSheet
+          title="删除训练记录"
           onClose={() => setDeleteTarget(null)}
+          desktopCentered
+          swipeToClose
         >
-          <div
-            className="apple-card modal-panel w-full max-w-xs p-6 shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <h3 className="text-base font-extrabold text-fg">删除这条训练记录？</h3>
-            <p className="mt-2 text-xs leading-relaxed text-muted">
+          <div className="safe-pb space-y-5 px-5 pt-4">
+            <p className="text-[14px] leading-relaxed text-muted">
               将删除 {deleteTarget.date} 的「{deleteTarget.label}」及所有组数明细，删除后无法恢复。
             </p>
-            <div className="mt-5 grid grid-cols-2 gap-2.5">
-              <button
-                type="button"
-                onClick={() => setDeleteTarget(null)}
-                className="rounded-full border border-contrast/15 py-2.5 text-xs font-bold text-fg hover:bg-contrast/10"
-              >
-                取消
-              </button>
+            <div className="space-y-2.5 pb-1">
               <button
                 type="button"
                 disabled={deleting}
                 onClick={handleConfirmDelete}
-                className="rounded-full bg-[#FA114F] py-2.5 text-xs font-bold text-black hover:opacity-90 disabled:opacity-50"
+                className="min-h-12 w-full rounded-full bg-[#FF453A] text-[15px] font-semibold text-white disabled:opacity-50"
               >
                 {deleting ? '删除中...' : '确认删除'}
               </button>
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                className="min-h-11 w-full rounded-full bg-raised text-[14px] font-semibold text-fg"
+              >
+                取消
+              </button>
             </div>
           </div>
-        </ModalOverlay>
+        </BottomSheet>
       )}
     </div>
   );

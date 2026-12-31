@@ -103,6 +103,24 @@ const biliVideoMap = fs.existsSync(biliMapPath)
   ? JSON.parse(fs.readFileSync(biliMapPath, 'utf-8'))
   : {};
 
+// Load optional Bilibili BV -> real dimension/orientation cache (portrait vs landscape)
+const biliDimPath = path.join(packDir, 'config', 'bili_video_dimensions.json');
+const biliVideoDims = fs.existsSync(biliDimPath)
+  ? JSON.parse(fs.readFileSync(biliDimPath, 'utf-8'))
+  : {};
+
+const videoOrientations = {};
+for (const [bvid, dim] of Object.entries(biliVideoDims)) {
+  if (dim && (dim.orientation === 'portrait' || dim.orientation === 'landscape')) {
+    videoOrientations[bvid] = dim.orientation;
+  }
+}
+
+function lookupOrientation(videoId, url) {
+  const match = `${videoId || ''} ${url || ''}`.match(/BV[0-9A-Za-z]+/);
+  return match ? videoOrientations[match[0]] : undefined;
+}
+
 const videos = {};
 const cardsMap = new Map();
 const claimsMap = new Map();
@@ -114,6 +132,7 @@ for (const src of sources) {
     const rawId = String(v.video_id);
     const mapped = biliVideoMap[rawId];
     if (mapped && mapped.bvid && mapped.url) {
+      const orientation = lookupOrientation(mapped.bvid, mapped.url);
       videos[rawId] = {
         video_id: mapped.bvid,
         source_id: 'bilibili_tanchengyi',
@@ -123,8 +142,10 @@ for (const src of sources) {
         url: mapped.url,
         publish_date: mapped.publish_date || v.publish_date || '',
         duration_str: mapped.duration_str || v.duration_str || '',
+        ...(orientation ? { orientation } : {}),
       };
     } else {
+      const orientation = lookupOrientation(rawId, v.url);
       videos[rawId] = {
         video_id: rawId,
         source_id: v.source_id || src.id,
@@ -134,6 +155,7 @@ for (const src of sources) {
         url: v.url || '',
         publish_date: v.publish_date || '',
         duration_str: v.duration_str || '',
+        ...(orientation ? { orientation } : {}),
       };
     }
   }
@@ -239,6 +261,7 @@ const bundle = {
     books: booksList.length,
   },
   videos,
+  video_orientations: videoOrientations,
   cards,
   claims,
 };

@@ -5,6 +5,7 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  ClipboardList,
   Download,
   Flame,
   Lock,
@@ -165,43 +166,51 @@ export function AccountSettingsModal({
                 <ChevronRight className="size-4 shrink-0 text-faint" aria-hidden="true" />
               </button>
               <SettingsRow
-                icon={User}
+                icon={ClipboardList}
                 label={hasProfile ? '训练档案' : '创建训练档案'}
+                value={hasProfile ? '已配置' : '待创建'}
                 onClick={() => setPanel('profile')}
               />
-              <SettingsRow icon={Flame} label={CHALLENGE_TITLE} onClick={onOpenChallenge} />
             </section>
 
-            {hasProfile && (
-              <section className="divide-y divide-contrast/[0.06] overflow-hidden rounded-[18px] bg-raised">
-                <details
-                  open={activityOpen}
-                  onToggle={(event) => setActivityOpen(event.currentTarget.open)}
-                  className="group"
-                >
-                  <summary className="flex min-h-[52px] cursor-pointer list-none items-center gap-3 px-4 text-[15px] transition active:bg-contrast/[0.06] [&::-webkit-details-marker]:hidden">
-                    <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-contrast/[0.08] text-secondary">
-                      <Activity className="size-4" aria-hidden="true" />
-                    </span>
-                    <span className="flex-1 font-medium text-fg">训练足迹</span>
-                    <ChevronDown
-                      className="size-4 shrink-0 text-faint transition-transform group-open:rotate-180"
-                      aria-hidden="true"
-                    />
-                  </summary>
-                  {activityOpen && (
-                    <div className="px-4 pb-4 pt-1">
-                      <WorkoutHeatmap userId={user.user_id} />
-                    </div>
-                  )}
-                </details>
-                <SettingsRow
-                  icon={BookOpen}
-                  label="动作百科与手册"
-                  onClick={() => setPanel('wiki')}
-                />
-              </section>
-            )}
+            <section className="divide-y divide-contrast/[0.06] overflow-hidden rounded-[18px] bg-raised">
+              {hasProfile && (
+                <>
+                  <details
+                    open={activityOpen}
+                    onToggle={(event) => setActivityOpen(event.currentTarget.open)}
+                    className="group"
+                  >
+                    <summary className="flex min-h-[52px] cursor-pointer list-none items-center gap-3 px-4 text-[15px] transition active:bg-contrast/[0.06] [&::-webkit-details-marker]:hidden">
+                      <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-contrast/[0.08] text-secondary">
+                        <Activity className="size-4" aria-hidden="true" />
+                      </span>
+                      <span className="flex-1 font-medium text-fg">训练足迹</span>
+                      <ChevronDown
+                        className="size-4 shrink-0 text-faint transition-transform group-open:rotate-180"
+                        aria-hidden="true"
+                      />
+                    </summary>
+                    {activityOpen && (
+                      <div className="px-4 pb-4 pt-1">
+                        <WorkoutHeatmap userId={user.user_id} />
+                      </div>
+                    )}
+                  </details>
+                  <SettingsRow
+                    icon={BookOpen}
+                    label="动作百科与手册"
+                    onClick={() => setPanel('wiki')}
+                  />
+                </>
+              )}
+              <SettingsRow
+                icon={Flame}
+                label={CHALLENGE_TITLE}
+                value="限时活动"
+                onClick={onOpenChallenge}
+              />
+            </section>
 
             <div>
               <div className="mb-2 px-1 text-[13px] font-semibold text-muted">偏好与安全</div>

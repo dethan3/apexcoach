@@ -67,6 +67,17 @@
     background-color: var(--app-canvas);
     color: var(--app-fg);
     -webkit-tap-highlight-color: transparent;
+    -webkit-touch-callout: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  input,
+  textarea,
+  .markdown-body,
+  .select-text {
+    user-select: text;
+    -webkit-user-select: text;
   }
 
   input::placeholder,

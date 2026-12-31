@@ -14,7 +14,20 @@ import {
   convertSodiumAndSalt,
   estimateOneRepMax,
 } from './local/calculators';
-import { LOCAL_USER_META_KEY, setSavedTrainingPlanScheduled, countWorkoutSessions, idbDelete, idbGet, idbGetAll, idbPut, idbRecent, saveActiveTrainingPlan, saveLocalIdentity, upsertDailyLog } from './local/idb';
+import {
+  LOCAL_USER_META_KEY,
+  commitProfileAndPlans,
+  countWorkoutSessions,
+  idbDelete,
+  idbGet,
+  idbGetAll,
+  idbPut,
+  idbRecent,
+  saveActiveTrainingPlan,
+  saveLocalIdentity,
+  setSavedTrainingPlanScheduled,
+  upsertDailyLog,
+} from './local/idb';
 import { CHALLENGE_CARD, getFatLossChallenge, scheduledChallengeCardio } from './local/fatLossChallenge';
 import {
   getStaticBook,
@@ -24,6 +37,8 @@ import {
 } from './local/knowledge';
 import { buildLocalNutritionPlan, buildLocalTrainingPlan } from './local/planner';
 import { buildLocalReviewReport, buildLocalTodayPreview, toLocalIsoDate } from './local/progress';
+import { uid } from './local/uid';
+import { invalidateViewCache } from './local/viewCache';
 import { validateWorkoutSet } from './local/workoutSet';
 
 export type MorningLogValues = Pick<
@@ -43,12 +58,63 @@ export interface AuthUser {
 
 const LOCAL_USER_ID = 'local_user';
 
-function uid(prefix: string): string {
-  const raw =
-    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-      ? crypto.randomUUID().replace(/-/g, '').slice(0, 12)
-      : Math.random().toString(36).slice(2, 14);
-  return `${prefix}_${raw}`;
+export interface PlanGenerationOptions {
+  days_per_week?: number;
+  training_weekdays?: number[];
+  split_preference?: 'upper_lower' | 'ppl';
+  session_duration_min?: number;
+  weekly_training_hours?: number;
+  body_type?: 'easy_gain' | 'balanced' | 'hard_gain';
+  is_home_workout?: boolean;
+  focus_areas?: string[];
+  strength_only?: boolean;
+}
+
+async function buildPlanBundle(
+  profile: UserProfileRecord,
+  opts?: PlanGenerationOptions,
+  forceNutrition = false,
+): Promise<{ training_plan: TrainingPlanRecord; nutrition_plan: NutritionPlanRecord | null }> {
+  const existingTp = (await idbGetAll<TrainingPlanRecord>('training_plans')).filter(
+    (p) => p.user_id === profile.user_id,
+  );
+  const existingNp = (await idbGetAll<NutritionPlanRecord>('nutrition_plans')).filter(
+    (p) => p.user_id === profile.user_id,
+  );
+
+  const tp = await buildLocalTrainingPlan(profile, existingTp.length, {
+    daysPerWeek: opts?.days_per_week,
+    trainingWeekdays: opts?.training_weekdays,
+    splitPreference: opts?.split_preference,
+    sessionDurationMin: opts?.session_duration_min,
+    isHomeWorkout: opts?.is_home_workout,
+    focusAreas: opts?.focus_areas,
+  });
+
+  const hours =
+    opts?.weekly_training_hours ??
+    Math.max(
+      2,
+      Math.round(
+        ((tp.payload.assessment_summary?.recommended_days_per_week ?? 3) *
+          (tp.payload.assessment_summary?.session_duration_min ?? 50)) /
+          60,
+      ),
+    );
+
+  const canEstimateNutrition =
+    forceNutrition ||
+    (!opts?.strength_only &&
+      (profile.weight_kg !== null || profile.sex === 'male' || profile.sex === 'female'));
+
+  const np = canEstimateNutrition
+    ? buildLocalNutritionPlan(profile, existingNp.length, {
+        weeklyTrainingHours: hours,
+        bodyType: opts?.body_type,
+      })
+    : null;
+
+  return { training_plan: tp, nutrition_plan: np };
 }
 
 async function getOrInitLocalUser(): Promise<AuthUser> {
@@ -106,18 +172,6 @@ async function getNutritionReference(
   return buildLocalNutritionPlan(challengePlan ? { ...profile, goal: 'fat_loss' } : profile, 0, { weeklyTrainingHours });
 }
 
-async function saveNutritionPlan(plan: NutritionPlanRecord, archivePrevious = true): Promise<void> {
-  if (archivePrevious) {
-    const all = await idbGetAll<NutritionPlanRecord>('nutrition_plans');
-    for (const p of all) {
-      if (p.user_id === plan.user_id && p.plan_id !== plan.plan_id && p.status === 'active') {
-        await idbPut('nutrition_plans', { ...p, status: 'archived' as const });
-      }
-    }
-  }
-  await idbPut('nutrition_plans', plan);
-}
-
 export const api = {
   // ===== Local Identity (No Server Required) =====
   authMe: async () => {
@@ -155,6 +209,7 @@ export const api = {
       updated_at: now,
     };
     await idbPut('profiles', profile);
+    invalidateViewCache();
     if (!existing && profile.display_name) {
       const user = await getOrInitLocalUser();
       await saveLocalIdentity(LOCAL_USER_META_KEY, user, (current) => ({
@@ -186,73 +241,24 @@ export const api = {
     };
   },
 
-  setTrainingPlanScheduled: (userId: string, planId: string, scheduled: boolean) =>
-    setSavedTrainingPlanScheduled(userId, planId, CHALLENGE_CARD, scheduled),
+  setTrainingPlanScheduled: async (userId: string, planId: string, scheduled: boolean) => {
+    await setSavedTrainingPlanScheduled(userId, planId, CHALLENGE_CARD, scheduled);
+    invalidateViewCache();
+  },
 
-  generatePlans: async (
-    userId: string,
-    opts?: {
-      days_per_week?: number;
-      training_weekdays?: number[];
-      split_preference?: 'upper_lower' | 'ppl';
-      session_duration_min?: number;
-      weekly_training_hours?: number;
-      body_type?: 'easy_gain' | 'balanced' | 'hard_gain';
-      is_home_workout?: boolean;
-      focus_areas?: string[];
-      strength_only?: boolean;
-    },
-  ) => {
+  generatePlans: async (userId: string, opts?: PlanGenerationOptions) => {
     const profile = await idbGet<UserProfileRecord>('profiles', userId);
     if (!profile) throw new Error('请先创建训练档案');
-    const existingTp = (await idbGetAll<TrainingPlanRecord>('training_plans')).filter(
-      (p) => p.user_id === userId,
-    );
-    const existingNp = (await idbGetAll<NutritionPlanRecord>('nutrition_plans')).filter(
-      (p) => p.user_id === userId,
-    );
-
-    const tp = await buildLocalTrainingPlan(profile, existingTp.length, {
-      daysPerWeek: opts?.days_per_week,
-      trainingWeekdays: opts?.training_weekdays,
-      splitPreference: opts?.split_preference,
-      sessionDurationMin: opts?.session_duration_min,
-      isHomeWorkout: opts?.is_home_workout,
-      focusAreas: opts?.focus_areas,
-    });
-    const hours =
-      opts?.weekly_training_hours ??
-      Math.max(
-        2,
-        Math.round(
-          ((tp.payload.assessment_summary?.recommended_days_per_week ?? 3) *
-            (tp.payload.assessment_summary?.session_duration_min ?? 50)) /
-            60,
-        ),
-      );
-    const canEstimateNutrition = !opts?.strength_only
-      && (profile.weight_kg !== null || profile.sex === 'male' || profile.sex === 'female');
-    const np = canEstimateNutrition
-      ? buildLocalNutritionPlan(profile, existingNp.length, { weeklyTrainingHours: hours, bodyType: opts?.body_type })
-      : null;
-
-    await saveActiveTrainingPlan(tp);
-    if (np) await saveNutritionPlan(np, true);
+    const { training_plan: tp, nutrition_plan: np } = await buildPlanBundle(profile, opts, false);
+    await commitProfileAndPlans({ trainingPlan: tp, nutritionPlan: np });
+    invalidateViewCache();
     return { training_plan: tp, nutrition_plan: np };
   },
 
   previewPlans: async (
     userId: string,
-    payload: {
+    payload: Omit<PlanGenerationOptions, 'strength_only'> & {
       profile: Omit<UserProfileRecord, 'created_at' | 'updated_at'>;
-      days_per_week?: number;
-      training_weekdays?: number[];
-      split_preference?: 'upper_lower' | 'ppl';
-      session_duration_min?: number;
-      weekly_training_hours?: number;
-      body_type?: 'easy_gain' | 'balanced' | 'hard_gain';
-      is_home_workout?: boolean;
-      focus_areas?: string[];
     },
   ) => {
     const now = new Date().toISOString();
@@ -262,25 +268,8 @@ export const api = {
       created_at: now,
       updated_at: now,
     };
-    const existingTp = (await idbGetAll<TrainingPlanRecord>('training_plans')).filter(
-      (p) => p.user_id === userId,
-    );
-    const existingNp = (await idbGetAll<NutritionPlanRecord>('nutrition_plans')).filter(
-      (p) => p.user_id === userId,
-    );
-    const tp = await buildLocalTrainingPlan(draftProfile, existingTp.length, {
-      daysPerWeek: payload.days_per_week,
-      trainingWeekdays: payload.training_weekdays,
-      splitPreference: payload.split_preference,
-      sessionDurationMin: payload.session_duration_min,
-      isHomeWorkout: payload.is_home_workout,
-      focusAreas: payload.focus_areas,
-    });
-    const np = buildLocalNutritionPlan(draftProfile, existingNp.length, {
-      weeklyTrainingHours: payload.weekly_training_hours ?? 5,
-      bodyType: payload.body_type,
-    });
-    return { training_plan: tp, nutrition_plan: np };
+    const { training_plan, nutrition_plan } = await buildPlanBundle(draftProfile, payload, true);
+    return { training_plan, nutrition_plan: nutrition_plan! };
   },
 
   commitPlans: async (
@@ -291,23 +280,17 @@ export const api = {
       nutrition_plan: NutritionPlanRecord;
     },
   ) => {
-    const { profile } = await api.saveProfile({ ...payload.profile, user_id: userId });
-    const now = new Date().toISOString();
-    const tp: TrainingPlanRecord = {
-      ...payload.training_plan,
-      user_id: userId,
-      status: 'active',
-      updated_at: now,
+    const saved = await commitProfileAndPlans({
+      profile: { ...payload.profile, user_id: userId },
+      trainingPlan: { ...payload.training_plan, user_id: userId },
+      nutritionPlan: { ...payload.nutrition_plan, user_id: userId },
+    });
+    invalidateViewCache();
+    return {
+      profile: saved.profile!,
+      training_plan: saved.training_plan,
+      nutrition_plan: saved.nutrition_plan!,
     };
-    const np: NutritionPlanRecord = {
-      ...payload.nutrition_plan,
-      user_id: userId,
-      status: 'active',
-      updated_at: now,
-    };
-    await saveActiveTrainingPlan(tp);
-    await saveNutritionPlan(np, true);
-    return { profile, training_plan: tp, nutrition_plan: np };
   },
 
   swapExercise: async (
@@ -347,6 +330,7 @@ export const api = {
       updated_at: new Date().toISOString(),
     };
     await saveActiveTrainingPlan(updated, true);
+    invalidateViewCache();
     return { training_plan: updated };
   },
 
@@ -511,6 +495,7 @@ export const api = {
       created_at: now.toISOString(),
     };
     await idbPut('workout_sessions', session);
+    invalidateViewCache();
 
     const prText =
       new_prs.length > 0
@@ -526,8 +511,64 @@ export const api = {
     };
   },
 
+  updateWorkout: async (
+    sessionId: string,
+    patch: {
+      session_date?: string;
+      day_label?: string;
+      notes?: string;
+      sets: Array<{
+        set_id?: string;
+        exercise_key: string;
+        exercise_name: string;
+        set_number: number;
+        weight_kg: number;
+        reps: number;
+        rpe?: number | null;
+        is_warmup?: boolean;
+        pain_flag?: boolean;
+        notes?: string;
+      }>;
+    },
+  ) => {
+    const existing = await idbGet<WorkoutSessionRecord>('workout_sessions', sessionId);
+    if (!existing) throw new Error('未找到该次训练记录');
+    if (!patch.sets.length) throw new Error('请至少保留 1 组训练');
+    const sets: WorkoutSetRecord[] = patch.sets.map((s, i) => {
+      const values = validateWorkoutSet(s);
+      if (!values.valid) throw new Error(`${s.exercise_name}第 ${i + 1} 组：${values.message}`);
+      return {
+        set_id: s.set_id ?? uid('set'),
+        session_id: sessionId,
+        exercise_key: s.exercise_key,
+        exercise_name: s.exercise_name,
+        set_number: s.set_number,
+        weight_kg: values.weight_kg,
+        reps: values.reps,
+        rpe: s.rpe ?? null,
+        is_warmup: Boolean(s.is_warmup),
+        pain_flag: Boolean(s.pain_flag),
+        notes: s.notes ?? '',
+      };
+    });
+    const vol = calculateSessionVolume(sets);
+    const updated: WorkoutSessionRecord = {
+      ...existing,
+      session_date: patch.session_date ?? existing.session_date,
+      day_label: patch.day_label?.trim() || existing.day_label,
+      notes: patch.notes ?? existing.notes,
+      total_tonnage_kg: vol.total_tonnage_kg,
+      pain_reported: sets.some((s) => s.pain_flag),
+      sets,
+    };
+    await idbPut('workout_sessions', updated);
+    invalidateViewCache();
+    return { session: updated };
+  },
+
   deleteWorkout: async (sessionId: string) => {
     await idbDelete('workout_sessions', sessionId);
+    invalidateViewCache();
     return { ok: true };
   },
 
@@ -550,7 +591,7 @@ export const api = {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(payload.log_date) || toLocalIsoDate(date) !== payload.log_date || payload.log_date > toLocalIsoDate()) {
       throw new Error('请选择今天或之前的有效日期');
     }
-    return upsertDailyLog(payload.user_id, payload.log_date, (existing) => ({
+    const saved = await upsertDailyLog(payload.user_id, payload.log_date, (existing) => ({
       log_id: existing?.log_id ?? uid('dl'),
       user_id: payload.user_id,
       log_date: payload.log_date,
@@ -567,6 +608,8 @@ export const api = {
       notes: existing?.notes ?? '',
       created_at: existing?.created_at ?? new Date().toISOString(),
     }));
+    invalidateViewCache();
+    return saved;
   },
 
   // ===== Reviews =====
@@ -609,6 +652,7 @@ export const api = {
       logs.filter((l) => l.user_id === userId),
     );
     await idbPut('review_reports', report);
+    invalidateViewCache();
     return { report };
   },
 

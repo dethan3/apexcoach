@@ -132,7 +132,7 @@ function ProgressIllustration() {
   );
 }
 
-export function LandingView({ onFinish }: { onFinish: () => void }) {
+export function LandingView({ onFinish }: { onFinish: (openWizard?: boolean) => void }) {
   const [step, setStep] = useState(0);
   const [direction, setDirection] = useState<'forward' | 'back'>('forward');
   const touchStart = useRef<{ x: number; y: number } | null>(null);
@@ -154,7 +154,7 @@ export function LandingView({ onFinish }: { onFinish: () => void }) {
           </span>
           <button
             type="button"
-            onClick={onFinish}
+            onClick={() => onFinish(false)}
             className="min-h-11 rounded-full px-2 text-sm font-semibold text-subtle transition hover:text-fg"
           >
             跳过
@@ -199,31 +199,58 @@ export function LandingView({ onFinish }: { onFinish: () => void }) {
           </div>
         </section>
 
-        <footer className="safe-pb-dock grid grid-cols-[3.5rem_1fr_3.5rem] items-center gap-3">
-          {!first ? (
+        {last ? (
+          <footer className="safe-pb-dock space-y-2.5">
             <button
               type="button"
-              aria-label="返回上一步"
-              onClick={() => moveTo(step - 1)}
-              className="flex size-12 items-center justify-center rounded-full border border-contrast/15 transition active:scale-95"
+              onClick={() => onFinish(true)}
+              className="volt-btn flex min-h-12 w-full items-center justify-center gap-2 rounded-full text-[15px]"
             >
-              <ArrowLeft className="size-5" aria-hidden="true" />
+              <span>立即定制我的计划</span>
+              <ArrowRight className="size-4" aria-hidden="true" />
             </button>
-          ) : <span />}
-          <div aria-hidden="true" className="flex justify-center gap-1.5">
-            {SLIDES.map((slide, index) => (
-              <span key={slide.title} className={`h-1.5 rounded-full transition-[width,background-color] motion-reduce:transition-none ${step === index ? 'w-5 bg-[#CCFF00]' : 'w-1.5 bg-contrast/25'}`} />
-            ))}
-          </div>
-          <button
-            type="button"
-            aria-label={last ? '进入应用' : '继续'}
-            onClick={last ? onFinish : () => moveTo(step + 1)}
-            className="volt-btn flex size-14 items-center justify-center rounded-full"
-          >
-            <ArrowRight className="size-6" aria-hidden="true" />
-          </button>
-        </footer>
+            <button
+              type="button"
+              onClick={() => onFinish(false)}
+              className="flex min-h-10 w-full items-center justify-center text-[13px] font-medium text-muted transition hover:text-fg"
+            >
+              先逛逛首页
+            </button>
+          </footer>
+        ) : (
+          <footer className="safe-pb-dock grid grid-cols-[3.5rem_1fr_3.5rem] items-center gap-3">
+            {!first ? (
+              <button
+                type="button"
+                aria-label="返回上一步"
+                onClick={() => moveTo(step - 1)}
+                className="flex size-12 items-center justify-center rounded-full bg-surface text-fg transition active:scale-95"
+              >
+                <ArrowLeft className="size-5" aria-hidden="true" />
+              </button>
+            ) : (
+              <span />
+            )}
+            <div aria-hidden="true" className="flex justify-center gap-1.5">
+              {SLIDES.map((slide, index) => (
+                <span
+                  key={slide.title}
+                  className={`h-1.5 rounded-full transition-[width,background-color] motion-reduce:transition-none ${
+                    step === index ? 'w-5 bg-[#CCFF00]' : 'w-1.5 bg-contrast/25'
+                  }`}
+                />
+              ))}
+            </div>
+            <button
+              type="button"
+              aria-label="继续"
+              onClick={() => moveTo(step + 1)}
+              className="volt-btn flex size-14 items-center justify-center rounded-full"
+            >
+              <ArrowRight className="size-6" aria-hidden="true" />
+            </button>
+          </footer>
+        )}
       </div>
     </main>
   );

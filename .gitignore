@@ -10,3 +10,4 @@ apps/web/public/books/
 *.log
 .DS_Store
 coverage/
+CODE_REVIEW.md

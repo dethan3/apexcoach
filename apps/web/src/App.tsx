@@ -12,6 +12,7 @@ import {
 import { api, type AuthUser } from './api';
 import type { ThemePreference } from './components/AccountSettingsModal';
 import { AppLockScreen } from './components/AppLockScreen';
+import { FloatingVideoPlayer } from './components/FloatingVideoPlayer';
 import { ToastHost } from './components/Toast';
 import { WorkoutRestDock } from './components/WorkoutRestTimer';
 import { useRestTimer } from './hooks/useRestTimer';
@@ -340,7 +341,7 @@ export function App() {
     if (routeRef.current.depth > 0 && !pendingRootRef.current) window.history.back();
   }
 
-  function finishIntro() {
+  function finishIntro(openWizard = false) {
     try {
       localStorage.setItem(INTRO_COMPLETED_KEY, '1');
     } catch {
@@ -348,6 +349,9 @@ export function App() {
     }
     writeRoute({ page: 'summary', depth: 0 }, 'replace');
     setShowIntro(false);
+    if (openWizard) {
+      openSubpage('profile');
+    }
   }
 
   function syncProfileState() {
@@ -502,7 +506,7 @@ export function App() {
                   : 'pointer-events-none -translate-y-1 opacity-0'
               }`}
             >
-              <h1 className="text-2xl font-black tracking-tight text-fg">{pageTitle}</h1>
+              <h1 className="text-[28px] font-bold tracking-tight text-fg">{pageTitle}</h1>
               {!online && (
                 <span className="inline-flex items-center gap-1 rounded-full bg-emerald-400/15 px-2 py-0.5 text-[10px] font-bold text-success">
                   <WifiOff className="h-3 w-3" />
@@ -640,6 +644,8 @@ export function App() {
                     setPlansIntent((intent) => ({ ...intent, subTab }));
                     navigateMember('profile');
                   }}
+                  onOpenChallenge={() => navigateMember('challenge')}
+                  onPlansChanged={() => setTrainingDataRevision((value) => value + 1)}
                 />
               )}
               {contentPage === 'reviews' && <ReviewsView userId={localUser.user_id} />}
@@ -653,6 +659,7 @@ export function App() {
                   onProfileReady={syncProfileState}
                   onProgressChanged={() => setTrainingDataRevision((value) => value + 1)}
                   onMorning={() => navigateMember('morning')}
+                  onGoToToday={() => navigateMember('today')}
                 />
               )}
               {contentPage === 'profile' && (
@@ -730,6 +737,7 @@ export function App() {
         />
       )}
 
+      <FloatingVideoPlayer />
       <ToastHost />
     </div>
   );

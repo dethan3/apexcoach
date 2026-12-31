@@ -2,6 +2,7 @@ import {
   buildVideoDemoLink,
   type KnowledgeCardRecord,
   type VideoDemoLink,
+  type VideoOrientation,
 } from '@apexcoach/shared';
 
 export interface StaticVideoMeta {
@@ -13,6 +14,7 @@ export interface StaticVideoMeta {
   url: string;
   publish_date: string;
   duration_str: string;
+  orientation?: VideoOrientation;
 }
 
 export interface StaticClaimRecord {
@@ -38,6 +40,7 @@ export interface StaticKnowledgeBundle {
     books: number;
   };
   videos: Record<string, StaticVideoMeta>;
+  video_orientations?: Record<string, VideoOrientation>;
   cards: KnowledgeCardRecord[];
   claims: StaticClaimRecord[];
 }
@@ -70,6 +73,7 @@ interface KnowledgeSearchIndex {
 }
 
 let bundlePromise: Promise<StaticKnowledgeBundle> | null = null;
+let loadedBundle: StaticKnowledgeBundle | null = null;
 let searchIndexCache: KnowledgeSearchIndex | null = null;
 let booksIndexPromise: Promise<BookListItem[]> | null = null;
 const bookContentCache = new Map<string, string>();
@@ -79,15 +83,55 @@ export async function loadKnowledgeBundle(): Promise<StaticKnowledgeBundle> {
     bundlePromise = fetch('/knowledge-index.json')
       .then(async (res) => {
         if (!res.ok) throw new Error('无法加载本地知识包');
-        return (await res.json()) as StaticKnowledgeBundle;
+        const bundle = (await res.json()) as StaticKnowledgeBundle;
+        loadedBundle = bundle;
+        return bundle;
       })
       .catch((error: unknown) => {
         bundlePromise = null;
+        loadedBundle = null;
         searchIndexCache = null;
         throw error;
       });
   }
   return bundlePromise;
+}
+
+function extractBvid(demo?: { video_id?: string; url?: string } | null): string | null {
+  if (!demo) return null;
+  const match = `${demo.url ?? ''} ${demo.video_id ?? ''}`.match(/BV[0-9A-Za-z]+/);
+  return match ? match[0] : null;
+}
+
+export function getCachedVideoOrientation(
+  demo?: { video_id?: string; url?: string; orientation?: VideoOrientation } | null,
+): VideoOrientation | undefined {
+  if (!demo) return undefined;
+  if (demo.orientation === 'portrait' || demo.orientation === 'landscape') {
+    return demo.orientation;
+  }
+  if (!loadedBundle) return undefined;
+  const bvid = extractBvid(demo);
+  if (bvid && loadedBundle.video_orientations?.[bvid]) {
+    return loadedBundle.video_orientations[bvid];
+  }
+  return undefined;
+}
+
+export async function lookupVideoOrientation(
+  demo?: { video_id?: string; url?: string; orientation?: VideoOrientation } | null,
+): Promise<VideoOrientation | undefined> {
+  const cached = getCachedVideoOrientation(demo);
+  if (cached) return cached;
+  if (!demo) return undefined;
+  const bvid = extractBvid(demo);
+  if (!bvid) return undefined;
+  try {
+    const bundle = await loadKnowledgeBundle();
+    return bundle.video_orientations?.[bvid];
+  } catch {
+    return undefined;
+  }
 }
 
 async function loadSearchIndex(): Promise<KnowledgeSearchIndex> {
@@ -170,6 +214,7 @@ export function resolveCardVideoDemo(
       publish_date: v.publish_date || '',
       start_ts: cit.start_ts || '00:00',
       end_ts: cit.end_ts || cit.start_ts || '00:00',
+      orientation: v.orientation ?? bundle.video_orientations?.[v.video_id],
     });
   }
   return undefined;

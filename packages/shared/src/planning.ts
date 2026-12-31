@@ -5,6 +5,8 @@
 
 import type { ProfileSex } from './schemas.js';
 
+export type VideoOrientation = 'portrait' | 'landscape';
+
 export interface VideoDemoLink {
   video_id: string;
   platform: string;
@@ -19,6 +21,8 @@ export interface VideoDemoLink {
   citation_tag: string;
   /** Human-readable cue when platform doesn't support deep-link timestamps (e.g. Douyin) */
   timestamp_hint: string;
+  /** Detected source aspect orientation so the player auto-matches portrait vs landscape */
+  orientation?: VideoOrientation;
 }
 
 export function parseTimestampToSeconds(ts: string): number {
@@ -41,6 +45,7 @@ export function buildVideoDemoLink(input: {
   publish_date: string;
   start_ts: string;
   end_ts: string;
+  orientation?: VideoOrientation;
 }): VideoDemoLink {
   const seconds = parseTimestampToSeconds(input.start_ts);
   let jumpUrl = input.url;

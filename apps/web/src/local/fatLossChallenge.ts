@@ -1,9 +1,10 @@
 import type { DailyLogRecord, UserProfileRecord } from '@apexcoach/shared';
-import { commitFatLossChallenge, idbDateRange, idbGet, saveChallengeCardio } from './idb';
+import { commitFatLossChallenge, idbDateRange, idbDelete, idbGet, saveChallengeCardio } from './idb';
 import { toLocalIsoDate } from './progress';
 
 export const CHALLENGE_TITLE = '年前减脂大作战';
-export const CHALLENGE_DAYS = 40;
+export const CHALLENGE_DAYS = 30;
+export const CHALLENGE_ROUNDS = Math.ceil(CHALLENGE_DAYS / 10);
 export const CHALLENGE_VIDEO = 'https://www.bilibili.com/video/BV1HCU2zgE6t';
 export const CHALLENGE_CARD = 'bilibili_tanchengyi:program:40day_urgent_fat_loss_ppl_and_stairs';
 
@@ -44,8 +45,10 @@ export interface FatLossChallenge {
   cardio: Record<string, number>;
 }
 
+const LEGACY_CHALLENGE_PREFIX = 'fat_loss_challenge_40:';
+
 export function fatLossChallengeKey(userId: string) {
-  return `fat_loss_challenge_40:${userId}`;
+  return `fat_loss_challenge_30:${userId}`;
 }
 
 function dayTime(date: string) {
@@ -71,6 +74,14 @@ export function scheduledChallengeCardio(enrollment: FatLossChallenge | null, da
 }
 
 export async function getFatLossChallenge(userId: string) {
+  // Purge legacy 40-day challenge record once so everyone starts fresh on the 30-day sprint
+  const legacyKey = `${LEGACY_CHALLENGE_PREFIX}${userId}`;
+  const legacy = await idbGet<{ value: FatLossChallenge }>('meta', legacyKey);
+  if (legacy) {
+    await idbDelete('meta', legacyKey).catch(() => {});
+    setSummaryChallengeHidden(false);
+  }
+
   const row = await idbGet<{ value: FatLossChallenge }>('meta', fatLossChallengeKey(userId));
   const enrollment = row?.value ?? null;
   if (!enrollment || enrollment.mode === 'cardio') return enrollment;
@@ -137,7 +148,7 @@ export async function getChallengeProgress(enrollment: FatLossChallenge) {
   const end = enrollment.withdrawnOn ?? today;
   const through = end < lastDate ? end : lastDate;
   const logs = await idbDateRange<DailyLogRecord>('daily_logs', enrollment.userId, enrollment.startDate, through);
-  const rounds = Array.from({ length: 4 }, (_, index) => {
+  const rounds = Array.from({ length: CHALLENGE_ROUNDS }, (_, index) => {
     const from = dateAfter(enrollment.startDate, index * 10);
     const to = dateAfter(from, 9);
     const entries = Object.entries(enrollment.cardio)
@@ -151,4 +162,32 @@ export async function getChallengeProgress(enrollment: FatLossChallenge) {
     morningRecordedToday: logs.some((entry) => entry.log_date === today),
     cardioToday: enrollment.cardio[today],
   };
+}
+
+const SUMMARY_CHALLENGE_HIDDEN_KEY = 'apexcoach_fat_loss_summary_hidden';
+const LEGACY_BANNER_HIDDEN_KEY = 'apexcoach_fat_loss_banner_hidden';
+
+export function isSummaryChallengeHidden(): boolean {
+  try {
+    return (
+      localStorage.getItem(SUMMARY_CHALLENGE_HIDDEN_KEY) === '1' ||
+      localStorage.getItem(LEGACY_BANNER_HIDDEN_KEY) === '1'
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function setSummaryChallengeHidden(hidden: boolean): void {
+  try {
+    if (hidden) {
+      localStorage.setItem(SUMMARY_CHALLENGE_HIDDEN_KEY, '1');
+      localStorage.setItem(LEGACY_BANNER_HIDDEN_KEY, '1');
+    } else {
+      localStorage.removeItem(SUMMARY_CHALLENGE_HIDDEN_KEY);
+      localStorage.removeItem(LEGACY_BANNER_HIDDEN_KEY);
+    }
+  } catch {
+    // ignore storage errors
+  }
 }

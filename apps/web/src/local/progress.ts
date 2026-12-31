@@ -255,10 +255,6 @@ export function buildLocalReviewReport(
 
   const periodSessions = sessions.filter((s) => s.session_date >= startDate);
   const totalTonnage = round1(periodSessions.reduce((acc, s) => acc + s.total_tonnage_kg, 0));
-  const totalWorkingSets = periodSessions.reduce(
-    (acc, s) => acc + s.sets.filter((st) => !st.is_warmup).length,
-    0,
-  );
   const fatigue = assessFatigue(logs);
 
   const weightLogs = logs
